@@ -1,0 +1,98 @@
+"use client";
+
+// ============================================================================
+// CareerPilot AI — Topbar
+// ============================================================================
+// Sticky glass header for the app chrome: mobile menu trigger, current view
+// label, and a compact live systems chip that polls /api/health.
+// ============================================================================
+
+import { useEffect, useState } from "react";
+import axios from "axios";
+import { Menu } from "lucide-react";
+import { VIEW_META } from "@/lib/navigation";
+import type { HealthResponse } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { useAppStore } from "@/stores/app-store";
+import { Button } from "@/components/ui/button";
+
+type SystemTone = "ok" | "degraded" | "error" | "unknown";
+
+const TONE_DOT: Record<SystemTone, string> = {
+  ok: "bg-emerald-400 animate-pulse",
+  degraded: "bg-amber-400 animate-pulse",
+  error: "bg-rose-400 animate-pulse",
+  unknown: "bg-slate-500",
+};
+
+export function Topbar() {
+  const currentView = useAppStore((s) => s.currentView);
+  const setView = useAppStore((s) => s.setView);
+  const setSidebarOpen = useAppStore((s) => s.setSidebarOpen);
+  const meta = VIEW_META[currentView];
+  const [tone, setTone] = useState<SystemTone>("unknown");
+
+  // Lightweight live probe for the systems chip. Renders exactly what the
+  // health endpoint returns — never invents a state.
+  useEffect(() => {
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        const res = await axios.get<HealthResponse>("/api/health");
+        if (!cancelled) setTone(res.data.status);
+      } catch {
+        if (!cancelled) setTone("error");
+      }
+    };
+    void probe();
+    const id = setInterval(probe, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, []);
+
+  return (
+    <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-white/10 bg-[#060B1A]/70 px-4 backdrop-blur-xl md:px-8">
+      <div className="flex min-w-0 items-center gap-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-11 shrink-0 text-slate-300 lg:hidden"
+          aria-label="Open navigation menu"
+          onClick={() => setSidebarOpen(true)}
+        >
+          <Menu className="size-5" />
+        </Button>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold tracking-tight text-slate-100 md:text-base">
+            {meta.label}
+          </p>
+          <p className="hidden truncate text-xs text-slate-500 sm:block">
+            {meta.description}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setView("dashboard")}
+          aria-label="View system status"
+          className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition-colors hover:border-violet-400/30 hover:text-slate-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <span aria-hidden="true" className={cn("size-2 rounded-full", TONE_DOT[tone])} />
+          Systems
+        </button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-h-[36px] hidden text-slate-400 hover:text-slate-200 lg:hidden sm:inline-flex"
+          onClick={() => setView("login")}
+        >
+          Sign in
+        </Button>
+      </div>
+    </header>
+  );
+}

@@ -1,0 +1,64 @@
+# ============================================================================
+# CareerPilot AI — Self-hosting compose file
+# ============================================================================
+# NOTE: The development sandbox runs all services natively (no Docker daemon).
+# This compose file is the deployable artifact for running the stack outside
+# the sandbox: MySQL 8 + FastAPI AI service + Next.js web app.
+#
+#   docker compose --env-file .env up --build
+#
+# Switching the database: set DATABASE_PROVIDER=mysql in prisma/schema.prisma
+# and point DATABASE_URL at the mysql service (see README → Porting Map).
+
+name: careerpilot-ai
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: careerpilot-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: careerpilot
+      MYSQL_USER: careerpilot
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ai-service:
+    build: ./mini-services/ai-service
+    container_name: careerpilot-ai
+    restart: unless-stopped
+    environment:
+      AI_SERVICE_PORT: "8000"
+      AI_PROVIDER: ${AI_PROVIDER:-development-fallback}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "8000:8000"
+
+  web:
+    build: .
+    container_name: careerpilot-web
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: mysql://careerpilot:${MYSQL_PASSWORD}@mysql:3306/careerpilot
+      AI_SERVICE_URL: http://ai-service:8000
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      NODE_ENV: production
+    ports:
+      - "3000:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      ai-service:
+        condition: service_started
+
+volumes:
+  mysql_data:

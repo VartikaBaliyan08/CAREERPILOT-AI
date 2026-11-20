@@ -1,0 +1,369 @@
+// ============================================================================
+// CareerPilot AI — Database Schema
+// ============================================================================
+// Normalized schema for all 16 core tables. The sandbox datasource is SQLite;
+// the schema is written provider-agnostic so it can be pointed at MySQL for
+// production (see README → "Porting Map"). Enum-like values and JSON payloads
+// are stored as String because SQLite does not support native enums/lists.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// 1. users
+// ----------------------------------------------------------------------------
+model User {
+  id                   String   @id @default(cuid())
+  email                String   @unique
+  passwordHash         String
+  name                 String
+  role                 String   @default("CANDIDATE") // CANDIDATE | ADMIN
+  onboardingCompleted  Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  // relations
+  profile        CandidateProfile?
+  resumes        Resume[]
+  jobs           JobDescription[]
+  interviews     Interview[]
+  skills         CandidateSkill[]
+  roadmaps       CareerRoadmap[]
+  progressPoints ProgressHistory[]
+}
+
+// ----------------------------------------------------------------------------
+// 2. candidate_profiles
+// ----------------------------------------------------------------------------
+model CandidateProfile {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  headline              String?
+  targetRole            String?
+  experienceYears       Float?
+  location              String?
+  summary               String?
+  phone                 String?
+  linkedinUrl           String?
+  githubUrl             String?
+  portfolioUrl          String?
+  preferredInterviewMode String  @default("TEXT") // TEXT | VOICE
+  currentLevel          String?  // e.g. JUNIOR | MID | SENIOR
+  targetLevel           String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ----------------------------------------------------------------------------
+// 3. resumes
+// ----------------------------------------------------------------------------
+model Resume {
+  id        String   @id @default(cuid())
+  userId    String
+  fileName  String
+  fileUrl   String?
+  mimeType  String?
+  fileSize  Int?
+  rawText   String?
+  parsedJson String? // structured parse output from the AI service
+  atsScore  Float?
+  wordCount Int?
+  status    String   @default("UPLOADED") // UPLOADED | PARSING | PARSED | FAILED
+
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skills  CandidateSkill[]
+  matches ResumeMatch[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ----------------------------------------------------------------------------
+// 4. skills
+// ----------------------------------------------------------------------------
+model Skill {
+  id       String  @id @default(cuid())
+  name     String  @unique
+  category String? // e.g. LANGUAGE | FRAMEWORK | TOOL | CONCEPT | SOFT_SKILL
+  aliases  String? // JSON array of alternative spellings
+
+  candidateSkills CandidateSkill[]
+  createdAt DateTime @default(now())
+}
+
+// ----------------------------------------------------------------------------
+// 5. candidate_skills (join: users ↔ skills, optionally anchored to a resume)
+// ----------------------------------------------------------------------------
+model CandidateSkill {
+  id              String  @id @default(cuid())
+  userId          String
+  skillId         String
+  resumeId        String?
+  proficiency     Float? // 0..1 confidence from extraction or self-rating
+  yearsExperience Float?
+  source          String  @default("RESUME") // RESUME | MANUAL | JOB_TARGET
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill   Skill   @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  resume  Resume? @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([skillId])
+}
+
+// ----------------------------------------------------------------------------
+// 6. job_descriptions
+// ----------------------------------------------------------------------------
+model JobDescription {
+  id            String   @id @default(cuid())
+  userId        String
+  title         String
+  company       String?
+  location      String?
+  employmentType String? // FULL_TIME | PART_TIME | CONTRACT | INTERNSHIP
+  seniority     String?
+  rawText       String
+  parsedJson    String? // structured extraction: required/preferred skills, responsibilities
+  salaryRange   String?
+
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matches ResumeMatch[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ----------------------------------------------------------------------------
+// 7. resume_matches (semantic match results: resume ↔ job)
+// ----------------------------------------------------------------------------
+model ResumeMatch {
+  id                 String   @id @default(cuid())
+  resumeId           String
+  jobId              String
+  matchScore         Float // 0..100
+  semanticScore      Float?
+  keywordScore       Float?
+  matchedSkillsJson  String? // JSON array
+  missingSkillsJson  String? // JSON array
+  extraSkillsJson    String?
+  summary            String?
+
+  resume Resume          @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  job    JobDescription  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([resumeId, jobId])
+}
+
+// ----------------------------------------------------------------------------
+// 8. interviews
+// ----------------------------------------------------------------------------
+model Interview {
+  id            String   @id @default(cuid())
+  userId        String
+  resumeId      String?
+  jobId         String?
+  role          String
+  mode          String   @default("TEXT") // TEXT | VOICE
+  status        String   @default("CREATED") // CREATED | IN_PROGRESS | COMPLETED | ABANDONED
+  difficulty    String   @default("MEDIUM") // EASY | MEDIUM | HARD | MIXED
+  questionCount Int      @default(6)
+  overallScore  Float?
+  configJson    String?  // interview setup options
+  startedAt     DateTime?
+  completedAt   DateTime?
+
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questions       InterviewQuestion[]
+  speechAnalytics SpeechAnalytics[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status])
+}
+
+// ----------------------------------------------------------------------------
+// 9. interview_questions
+// ----------------------------------------------------------------------------
+model InterviewQuestion {
+  id                       String   @id @default(cuid())
+  interviewId              String
+  orderIndex               Int
+  text                     String
+  category                 String? // BEHAVIORAL | TECHNICAL | SYSTEM_DESIGN | SITUATIONAL | HR
+  skillTag                 String?
+  difficulty               String?
+  expectedPointsJson       String? // JSON array of scoring rubric points
+  generationModel          String?
+  askedAt                  DateTime @default(now())
+
+  interview Interview         @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  answers   InterviewAnswer[]
+
+  @@index([interviewId])
+}
+
+// ----------------------------------------------------------------------------
+// 10. interview_answers
+// ----------------------------------------------------------------------------
+model InterviewAnswer {
+  id          String   @id @default(cuid())
+  questionId  String
+  interviewId String
+  transcript  String?
+  answerMode  String   @default("TEXT") // TEXT | VOICE
+  audioUrl    String?
+  durationSec Int?
+  submittedAt DateTime @default(now())
+
+  question   InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  evaluation AnswerEvaluation?
+
+  @@index([interviewId])
+}
+
+// ----------------------------------------------------------------------------
+// 11. answer_evaluations
+// ----------------------------------------------------------------------------
+model AnswerEvaluation {
+  id              String   @id @default(cuid())
+  answerId        String   @unique
+  contentScore    Float? // 0..100
+  clarityScore    Float? // 0..100
+  relevanceScore  Float? // 0..100
+  structureScore  Float? // 0..100
+  overallScore    Float? // 0..100
+  strengthsJson   String? // JSON array
+  improvementsJson String? // JSON array
+  suggestedAnswer String?
+  feedbackText    String?
+  model           String? // which AI model produced the evaluation
+
+  answer InterviewAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+// ----------------------------------------------------------------------------
+// 12. speech_analytics
+// ----------------------------------------------------------------------------
+model SpeechAnalytics {
+  id                  String   @id @default(cuid())
+  interviewId         String
+  answerId            String?
+  wordsPerMinute      Float?
+  fillerWordCount     Int?
+  fillerBreakdownJson String? // JSON: {"um": 4, "like": 7}
+  pauseCount          Int?
+  longestPauseSec     Float?
+  totalSpeakSec       Float?
+  clarityScore        Float? // 0..100
+  confidenceScore     Float? // 0..100
+  pacingScore         Float? // 0..100
+  vocabularyRichness  Float? // 0..100
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  recordedAt DateTime @default(now())
+
+  @@index([interviewId])
+}
+
+// ----------------------------------------------------------------------------
+// 13. career_roadmaps
+// ----------------------------------------------------------------------------
+model CareerRoadmap {
+  id             String   @id @default(cuid())
+  userId         String
+  targetRole     String
+  currentLevel   String?
+  targetLevel    String?
+  timelineMonths Int?
+  milestonesJson String? // JSON array of milestone objects
+  summary        String?
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks     LearningTask[]
+  resources LearningResource[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// ----------------------------------------------------------------------------
+// 14. learning_tasks
+// ----------------------------------------------------------------------------
+model LearningTask {
+  id          String   @id @default(cuid())
+  roadmapId   String
+  title       String
+  description String?
+  category    String? // SKILL | PROJECT | CERTIFICATION | NETWORKING | PORTFOLIO
+  priority    String   @default("MEDIUM") // LOW | MEDIUM | HIGH
+  status      String   @default("PENDING") // PENDING | IN_PROGRESS | COMPLETED
+  dueDate     DateTime?
+  completedAt DateTime?
+
+  roadmap   CareerRoadmap      @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  resources LearningResource[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([roadmapId])
+}
+
+// ----------------------------------------------------------------------------
+// 15. learning_resources
+// ----------------------------------------------------------------------------
+model LearningResource {
+  id        String  @id @default(cuid())
+  taskId    String?
+  roadmapId String?
+  title     String
+  url       String?
+  type      String? // COURSE | ARTICLE | VIDEO | BOOK | DOC | PRACTICE
+  provider  String? // e.g. Coursera, YouTube, Official Docs
+  durationMins Int?
+
+  task     LearningTask? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  roadmap  CareerRoadmap? @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+  @@index([roadmapId])
+}
+
+// ----------------------------------------------------------------------------
+// 16. progress_history (metric snapshots over time for trend analytics)
+// ----------------------------------------------------------------------------
+model ProgressHistory {
+  id          String   @id @default(cuid())
+  userId      String
+  metric      String // e.g. AVG_INTERVIEW_SCORE | RESUME_ATS | SPEECH_CLARITY | TASKS_COMPLETED
+  value       Float
+  contextJson String? // optional context (interviewId, role, etc.)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  recordedAt DateTime @default(now())
+
+  @@index([userId, metric])
+}
