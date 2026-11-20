@@ -8,7 +8,7 @@
 
 import type { ViewId } from "@/lib/types";
 
-export type ModuleStatus = "SCAFFOLDED" | "PLANNED";
+export type ModuleStatus = "LIVE" | "PARTIAL" | "SCAFFOLDED" | "PLANNED";
 export type ModuleAccent = "violet" | "blue" | "cyan" | "fuchsia";
 
 export interface ModuleMeta {
@@ -29,17 +29,17 @@ export const CORE_MODULES: ModuleMeta[] = [
     id: "resume-intelligence",
     index: 1,
     name: "AI Resume Intelligence",
-    tagline: "Upload, parse, score",
+    tagline: "Upload, parse, extract",
     description:
-      "Document parsing via Apache Tika, ATS scoring, structured resume parsing and skill extraction backed by NLP.",
+      "Document text extraction (pdf.js + mammoth), structured resume parsing and taxonomy-aligned NLP skill extraction via the AI service, persisted into the candidate skill graph.",
     features: [
-      "PDF/DOCX parsing pipeline",
-      "ATS compatibility scoring",
-      "Structured experience extraction",
-      "Automated skill tagging",
+      "PDF/DOCX/TXT upload with drag-and-drop or pasted text",
+      "Structured parsing: contact, experience, education, projects, certifications",
+      "Total-experience estimation with date-range reasoning",
+      "Automated skill tagging with confidence scores",
     ],
     phase: "Phase 3",
-    status: "PLANNED",
+    status: "PARTIAL",
     views: ["resume-analyzer"],
     accent: "violet",
   },
@@ -138,5 +138,5 @@ export const CORE_MODULES: ModuleMeta[] = [
 export const FOUNDATION_PHASE = "Phase 1 — Foundation (current)";
 
 /** Delivery phase currently being implemented (drives UI chips). */
-export const CURRENT_PHASE = "Phase 2";
-export const CURRENT_PHASE_LABEL = "Phase 2 — Authentication & Onboarding";
+export const CURRENT_PHASE = "Phase 3";
+export const CURRENT_PHASE_LABEL = "Phase 3 — Resume Intelligence";

@@ -326,7 +326,24 @@ export function DashboardView() {
                 <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-slate-400">
                   Module {String(module.index).padStart(2, "0")}
                 </span>
-                <StatusPill state="scaffold" />
+                <StatusPill
+                  state={
+                    module.status === "LIVE"
+                      ? "up"
+                      : module.status === "PARTIAL"
+                        ? "degraded"
+                        : "scaffold"
+                  }
+                  label={
+                    module.status === "LIVE"
+                      ? "Live"
+                      : module.status === "PARTIAL"
+                        ? "Partial"
+                        : module.status === "SCAFFOLDED"
+                          ? "Scaffolded"
+                          : "Planned"
+                  }
+                />
               </div>
               <p className="mt-4 text-sm font-semibold tracking-tight text-slate-100">
                 {module.name}

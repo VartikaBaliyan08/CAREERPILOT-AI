@@ -79,6 +79,8 @@ model Resume {
   atsScore  Float?
   wordCount Int?
   status    String   @default("UPLOADED") // UPLOADED | PARSING | PARSED | FAILED
+  parseError String? // human-readable failure reason when status = FAILED
+  parseEngine String? // extraction provenance, e.g. "heuristic-regex-v1"
 
   user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   skills  CandidateSkill[]

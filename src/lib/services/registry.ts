@@ -57,12 +57,13 @@ export const SERVICE_REGISTRY: ServicePackage[] = [
   {
     id: "resumes",
     domain: "resumes",
-    responsibility: "Upload, Tika-backed parsing, ATS scoring",
+    responsibility: "Upload, document text extraction, NLP parsing, skill graph",
     phase: "Phase 3",
     endpoints: [
-      { method: "POST", path: "/api/resumes", purpose: "Upload resume (multipart), enqueue parse" },
+      { method: "POST", path: "/api/resumes", purpose: "Upload resume (multipart file or pasted text); parse + extract skills synchronously" },
       { method: "GET", path: "/api/resumes", purpose: "List user resumes" },
-      { method: "GET", path: "/api/resumes/:id", purpose: "Resume detail with parsed structure" },
+      { method: "GET", path: "/api/resumes/:id", purpose: "Resume detail with parsed structure and raw text" },
+      { method: "POST", path: "/api/resumes/:id/reparse", purpose: "Re-run the NLP pipeline on stored text" },
       { method: "DELETE", path: "/api/resumes/:id", purpose: "Delete resume (ownership enforced)" },
     ],
   },
