@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { z } from "zod";
+import type { AuthUserDto } from "@/lib/services/auth";
 
 export interface UserDto {
   id: string;
@@ -15,6 +16,12 @@ export interface UserDto {
   onboardingCompleted: boolean;
   createdAt: string;
 }
+
+export const UpdateUserSchema = z.object({
+  name: z.string().min(2, "Name must be at least 2 characters").max(80),
+});
+
+export type UpdateUserInput = z.infer<typeof UpdateUserSchema>;
 
 export const UpsertProfileSchema = z.object({
   headline: z.string().max(120).optional(),
@@ -32,6 +39,18 @@ export const UpsertProfileSchema = z.object({
 });
 
 export type UpsertProfileInput = z.infer<typeof UpsertProfileSchema>;
+
+/** PATCH /api/profiles/me — profile fields + optional onboarding completion flag. */
+export const UpsertProfileRequestSchema = UpsertProfileSchema.extend({
+  completeOnboarding: z.boolean().optional(),
+});
+
+export type UpsertProfileRequest = z.infer<typeof UpsertProfileRequestSchema>;
+
+export interface ProfileBundleDto {
+  profile: CandidateProfileDto;
+  user: AuthUserDto;
+}
 
 export interface CandidateProfileDto {
   id: string;

@@ -9,13 +9,22 @@
 // ============================================================================
 
 import { APP_NAME, APP_VERSION } from "@/lib/config";
+import { CURRENT_PHASE } from "@/lib/modules";
 import { NAV_GROUPS, getNavViews } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
+import { useAuthStore } from "@/stores/auth-store";
 import { AppIcon } from "@/components/shared/icon-registry";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { BrainCircuit } from "lucide-react";
+import { BrainCircuit, LogOut } from "lucide-react";
+
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
 
 interface SidebarProps {
   /** Called after navigation — closes the mobile drawer. */
@@ -28,6 +37,9 @@ export function Sidebar({ onNavigate, className }: SidebarProps) {
   const currentView = useAppStore((s) => s.currentView);
   const setView = useAppStore((s) => s.setView);
   const navViews = getNavViews();
+
+  const user = useAuthStore((s) => s.user);
+  const signOut = useAuthStore((s) => s.signOut);
 
   return (
     <aside
@@ -111,38 +123,80 @@ export function Sidebar({ onNavigate, className }: SidebarProps) {
         </div>
       </nav>
 
-      {/* Guest session footer */}
+      {/* Session footer */}
       <div className="border-t border-white/10 p-3">
-        <div className="glass-card flex items-center gap-3 p-3">
-          <Avatar className="size-9 border border-white/10">
-            <AvatarFallback className="bg-violet-500/15 text-xs font-semibold text-violet-200">
-              GU
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-slate-200">
-              Guest session
-            </p>
-            <p className="text-[11px] text-slate-500">Not signed in</p>
-          </div>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="mt-2 min-h-[44px] w-full justify-center text-slate-400 hover:text-slate-200"
-          onClick={() => {
-            setView("login");
-            onNavigate?.();
-          }}
-        >
-          Sign in
-        </Button>
+        {user ? (
+          <>
+            <div className="glass-card p-3">
+              <div className="flex items-center gap-3">
+                <Avatar className="size-9 border border-white/10">
+                  <AvatarFallback className="bg-violet-500/15 text-xs font-semibold text-violet-200">
+                    {initialsFor(user.name)}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-slate-200">{user.name}</p>
+                  <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+                </div>
+              </div>
+              {!user.onboardingCompleted ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView("onboarding");
+                    onNavigate?.();
+                  }}
+                  className="mt-3 flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2 py-1.5 text-[11px] font-medium text-amber-300 transition-colors hover:bg-amber-400/[0.18] focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                >
+                  Complete profile setup
+                </button>
+              ) : null}
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2 min-h-[44px] w-full justify-center text-slate-400 hover:text-slate-200"
+              onClick={() => {
+                void signOut();
+                onNavigate?.();
+              }}
+            >
+              <LogOut aria-hidden="true" className="size-4" />
+              Sign out
+            </Button>
+          </>
+        ) : (
+          <>
+            <div className="glass-card flex items-center gap-3 p-3">
+              <Avatar className="size-9 border border-white/10">
+                <AvatarFallback className="bg-violet-500/15 text-xs font-semibold text-violet-200">
+                  GU
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-slate-200">Guest session</p>
+                <p className="text-[11px] text-slate-500">Not signed in</p>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2 min-h-[44px] w-full justify-center text-slate-400 hover:text-slate-200"
+              onClick={() => {
+                setView("login");
+                onNavigate?.();
+              }}
+            >
+              Sign in
+            </Button>
+          </>
+        )}
         <div className="mt-1 flex items-center justify-between px-1">
           <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-500">
             v{APP_VERSION}
           </span>
           <span className="rounded-full border border-violet-400/20 bg-violet-500/10 px-2 py-0.5 text-[10px] text-violet-300">
-            Phase 1
+            {CURRENT_PHASE}
           </span>
         </div>
       </div>

@@ -8,8 +8,8 @@
 // ============================================================================
 
 import { APP_NAME, APP_VERSION } from "@/lib/config";
+import { CORE_MODULES, CURRENT_PHASE_LABEL } from "@/lib/modules";
 import { VIEW_META } from "@/lib/navigation";
-import { CORE_MODULES } from "@/lib/modules";
 
 export function Footer() {
   return (
@@ -22,9 +22,9 @@ export function Footer() {
           <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] text-slate-400">
             {CORE_MODULES.length} modules · {Object.keys(VIEW_META).length} views
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-3 py-1 text-[11px] text-emerald-300">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-400" />
-            Phase 1 complete
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-3 py-1 text-[11px] text-violet-300">
+            <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-violet-400" />
+            {CURRENT_PHASE_LABEL} · auth live
           </span>
         </div>
       </div>

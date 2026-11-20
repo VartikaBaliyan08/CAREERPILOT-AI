@@ -4,7 +4,7 @@
 
 A production-oriented full-stack platform covering resume intelligence, personalized interview question generation, an AI mock interviewer (text + voice), answer evaluation, speech and communication analytics, and a personalized career coach.
 
-> **Current state: Phase 1 — Foundation (complete).** Repository structure, database schema, main API, AI microservice, frontend shell with all 13 views, and documentation. Modules land one phase at a time (see [Module Roadmap](#module-roadmap)).
+> **Current state: Phase 2 — Authentication & Onboarding (complete).** Working register/login/logout with JWT (HttpOnly cookie), user + profile services, guarded SPA routes and a 3-step onboarding wizard. Modules land one phase at a time (see [Module Roadmap](#module-roadmap)).
 
 ---
 
@@ -192,16 +192,16 @@ All request bodies are pydantic-validated (invalid → `422`). Until an AI provi
 - Envelope: `{ "success": true, "data": ... }` or `{ "success": false, "error": { "code", "message", "details? } }`
 - Errors: typed `AppError` → status + machine-readable code (`VALIDATION_ERROR` 422, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `CONFLICT` 409, `UPSTREAM_ERROR` 502, `NOT_IMPLEMENTED` 501).
 - Validation: Zod schemas in `src/lib/services/*` are the single source for DTO contracts (reused client-side with react-hook-form).
-- Security: JWT (HS256, `jose`) via `Authorization: Bearer` or `cp_token` cookie; `requireAuth()` guards protected endpoints; user-owned resources are always filtered by `userId`.
+- Security: JWT (HS256, `jose`) issued at `POST /api/auth/register` and `POST /api/auth/login`; delivered as an HttpOnly `cp_token` cookie (SameSite=Lax, Secure in production) and also returned in the response body for API clients. `requireAuth()` guards protected endpoints; user-owned resources are always filtered by `userId`. `POST /api/auth/logout` clears the cookie.
 - `/api/health` returns the flat `HealthResponse` contract (no envelope) for infrastructure probing.
 
 ## 7. Module roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Foundation: structure, schema, API, AI service, shell, 13 views | **done** |
-| 2 | Authentication + Users + Profiles + Onboarding | next |
-| 3 | Resume Intelligence + Skill extraction + Job Matching | planned |
+| 1 | Foundation: structure, schema, API, AI service, shell, 13 views | done |
+| 2 | Authentication + Users + Profiles + Onboarding | **done** |
+| 3 | Resume Intelligence + Skill extraction + Job Matching | next |
 | 4 | Question Generator + Interview Setup | planned |
 | 5 | Mock Interviewer (text + voice, WebSocket realtime) | planned |
 | 6 | Answer Evaluation + Speech Analytics + Performance Report | planned |
@@ -211,7 +211,7 @@ All request bodies are pydantic-validated (invalid → `422`). Until an AI provi
 
 13 views, hash-routed inside the single exposed route (`src/app/page.tsx`):
 
-`#/login` · `#/register` · `#/onboarding` · `#/dashboard` (active) · `#/resume-analyzer` · `#/job-matching` · `#/question-generator` · `#/interview-setup` · `#/interview-room` · `#/performance-report` · `#/speech-analytics` · `#/career-roadmap` · `#/progress-history`
+`#/login` (active) · `#/register` (active) · `#/onboarding` (active) · `#/dashboard` (active) · `#/resume-analyzer` · `#/job-matching` · `#/question-generator` · `#/interview-setup` · `#/interview-room` · `#/performance-report` · `#/speech-analytics` · `#/career-roadmap` · `#/progress-history`
 
 Design system: deep navy background, violet/blue accents, glassmorphism cards, Framer Motion transitions, responsive (sidebar collapses to a mobile drawer), sticky footer, scrollable panels with custom scrollbars.
 

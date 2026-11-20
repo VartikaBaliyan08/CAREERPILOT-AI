@@ -14,6 +14,7 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
+  Compass,
   Cpu,
   Database,
   RefreshCw,
@@ -23,6 +24,8 @@ import { APP_TAGLINE } from "@/lib/config";
 import { CORE_MODULES, type ModuleAccent } from "@/lib/modules";
 import type { HealthResponse, ServiceStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useAppStore } from "@/stores/app-store";
+import { useAuthStore } from "@/stores/auth-store";
 import { AppIcon } from "@/components/shared/icon-registry";
 import { GlassCard } from "@/components/shared/glass-card";
 import { SectionHeading } from "@/components/shared/section-heading";
@@ -134,6 +137,10 @@ export function DashboardView() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const user = useAuthStore((s) => s.user);
+  const setView = useAppStore((s) => s.setView);
+  const firstName = user ? user.name.trim().split(/\s+/)[0] ?? user.name : "";
+
   const fetchHealth = useCallback(async (mode: "initial" | "refresh") => {
     if (mode === "initial") {
       setLoading(true);
@@ -165,18 +172,53 @@ export function DashboardView() {
 
   return (
     <div className="space-y-10">
-      {/* Hero */}
+      {/* Hero — personalized when signed in */}
       <section>
         <p className="text-[11px] uppercase tracking-widest text-slate-500">
           CareerPilot AI · Foundation
         </p>
         <h1 className="mt-2 max-w-3xl text-2xl font-semibold tracking-tight text-slate-100 md:text-3xl">
-          Welcome to your <span className="text-gradient-brand">AI Career Coach</span>
+          {user ? (
+            <>
+              Welcome back, <span className="text-gradient-brand">{firstName}</span>
+            </>
+          ) : (
+            <>
+              Welcome to your <span className="text-gradient-brand">AI Career Coach</span>
+            </>
+          )}
         </h1>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-400">
           {APP_TAGLINE} — all services provisioned; modules land phase by phase.
         </p>
       </section>
+
+      {/* Onboarding nudge — real account state, not an invented banner */}
+      {user && !user.onboardingCompleted ? (
+        <GlassCard className="border-amber-400/20 p-6 shadow-[0_0_40px_-12px_rgba(251,191,36,0.25)]">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-amber-400/25 bg-amber-400/10">
+                <Compass aria-hidden="true" className="size-5 text-amber-300" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-slate-100">Finish setting up your profile</p>
+                <p className="mt-1 max-w-lg text-sm leading-relaxed text-slate-400">
+                  Complete onboarding to unlock personalized question generation and a career
+                  roadmap tuned to your target role.
+                </p>
+              </div>
+            </div>
+            <Button
+              className="min-h-[44px] shrink-0 bg-gradient-to-r from-violet-500 to-blue-500 text-white shadow-lg shadow-violet-500/25 hover:from-violet-400 hover:to-blue-400"
+              onClick={() => setView("onboarding")}
+            >
+              Complete onboarding
+              <ArrowRight aria-hidden="true" className="size-4" />
+            </Button>
+          </div>
+        </GlassCard>
+      ) : null}
 
       {/* System status — real /api/health data */}
       <section aria-label="System status">

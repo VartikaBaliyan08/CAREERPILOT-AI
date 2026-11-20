@@ -30,6 +30,7 @@ export const SERVICE_REGISTRY: ServicePackage[] = [
     endpoints: [
       { method: "POST", path: "/api/auth/register", purpose: "Create account, hash password, issue JWT" },
       { method: "POST", path: "/api/auth/login", purpose: "Verify credentials, issue JWT" },
+      { method: "POST", path: "/api/auth/logout", purpose: "Clear the session cookie" },
       { method: "GET", path: "/api/auth/me", purpose: "Resolve current user from token" },
     ],
   },

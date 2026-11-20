@@ -7,8 +7,12 @@
 
 import { AppError } from "@/lib/api/errors";
 import { verifyAuthToken, type JwtPayload } from "@/lib/auth/jwt";
+import type { NextResponse } from "next/server";
 
 export const AUTH_COOKIE = "cp_token";
+
+/** Cookie lifetime in seconds (7 days — keep in sync with JWT_EXPIRES_IN default). */
+const AUTH_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 
 function readCookie(header: string | null, name: string): string | null {
   if (!header) return null;
@@ -40,4 +44,26 @@ export async function requireAuth(request: Request): Promise<JwtPayload> {
     throw new AppError(401, "UNAUTHORIZED", "Authentication required");
   }
   return user;
+}
+
+/** Attaches the HttpOnly session cookie to a JSON response. */
+export function setAuthCookie(response: NextResponse, token: string): void {
+  response.cookies.set(AUTH_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: AUTH_COOKIE_MAX_AGE,
+  });
+}
+
+/** Clears the session cookie (logout). */
+export function clearAuthCookie(response: NextResponse): void {
+  response.cookies.set(AUTH_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
 }

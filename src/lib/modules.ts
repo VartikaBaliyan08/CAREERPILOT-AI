@@ -136,3 +136,7 @@ export const CORE_MODULES: ModuleMeta[] = [
 ];
 
 export const FOUNDATION_PHASE = "Phase 1 — Foundation (current)";
+
+/** Delivery phase currently being implemented (drives UI chips). */
+export const CURRENT_PHASE = "Phase 2";
+export const CURRENT_PHASE_LABEL = "Phase 2 — Authentication & Onboarding";

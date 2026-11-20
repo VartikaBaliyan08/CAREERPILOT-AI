@@ -9,12 +9,22 @@
 
 import { useEffect, useState } from "react";
 import axios from "axios";
-import { Menu } from "lucide-react";
+import { LogOut, Menu } from "lucide-react";
 import { VIEW_META } from "@/lib/navigation";
 import type { HealthResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
+import { useAuthStore } from "@/stores/auth-store";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 type SystemTone = "ok" | "degraded" | "error" | "unknown";
 
@@ -31,6 +41,11 @@ export function Topbar() {
   const setSidebarOpen = useAppStore((s) => s.setSidebarOpen);
   const meta = VIEW_META[currentView];
   const [tone, setTone] = useState<SystemTone>("unknown");
+
+  const user = useAuthStore((s) => s.user);
+  const signOut = useAuthStore((s) => s.signOut);
+
+  const nameInitial = user ? user.name.trim().charAt(0).toUpperCase() || "U" : "U";
 
   // Lightweight live probe for the systems chip. Renders exactly what the
   // health endpoint returns — never invents a state.
@@ -84,14 +99,52 @@ export function Topbar() {
           <span aria-hidden="true" className={cn("size-2 rounded-full", TONE_DOT[tone])} />
           Systems
         </button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="min-h-[36px] hidden text-slate-400 hover:text-slate-200 lg:hidden sm:inline-flex"
-          onClick={() => setView("login")}
-        >
-          Sign in
-        </Button>
+        {user ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Account menu"
+                className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3 transition-colors hover:border-violet-400/30 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <Avatar className="size-7 border border-white/10">
+                  <AvatarFallback className="bg-violet-500/15 text-[10px] font-semibold text-violet-200">
+                    {nameInitial}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="hidden max-w-[120px] truncate text-xs text-slate-300 sm:block">
+                  {user.name}
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="border-white/10 bg-[#0A1226]/95 text-slate-200 backdrop-blur-xl"
+            >
+              <DropdownMenuLabel className="max-w-[220px]">
+                <p className="truncate text-sm font-medium text-slate-100">{user.name}</p>
+                <p className="truncate text-xs font-normal text-slate-500">{user.email}</p>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator className="bg-white/10" />
+              <DropdownMenuItem
+                className="gap-2 text-slate-300 focus:bg-white/5 focus:text-slate-100"
+                onSelect={() => void signOut()}
+              >
+                <LogOut aria-hidden="true" className="size-4" />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-[36px] text-slate-400 hover:text-slate-200 sm:inline-flex lg:hidden"
+            onClick={() => setView("login")}
+          >
+            Sign in
+          </Button>
+        )}
       </div>
     </header>
   );

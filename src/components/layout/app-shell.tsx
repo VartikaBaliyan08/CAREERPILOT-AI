@@ -10,10 +10,11 @@
 
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { BrainCircuit } from "lucide-react";
+import { BrainCircuit, Loader2 } from "lucide-react";
 import { APP_NAME } from "@/lib/config";
 import { VIEW_META } from "@/lib/navigation";
 import { useAppStore } from "@/stores/app-store";
+import { useAuthStore } from "@/stores/auth-store";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { MobileNav } from "@/components/layout/mobile-nav";
@@ -47,6 +48,12 @@ export function AppShell() {
   const setView = useAppStore((s) => s.setView);
   const syncFromHash = useAppStore((s) => s.syncFromHash);
 
+  const authStatus = useAuthStore((s) => s.status);
+  const user = useAuthStore((s) => s.user);
+  const refreshAuth = useAuthStore((s) => s.refresh);
+  const setPendingView = useAuthStore((s) => s.setPendingView);
+  const onboardingDismissed = useAuthStore((s) => s.onboardingDismissed);
+
   // Keep the active view in sync with the URL hash (SSR-safe).
   useEffect(() => {
     syncFromHash();
@@ -55,13 +62,69 @@ export function AppShell() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [syncFromHash]);
 
+  // Resolve the session once on boot (HttpOnly cookie via /api/auth/me).
+  useEffect(() => {
+    void refreshAuth();
+  }, [refreshAuth]);
+
   // Reset scroll when switching views.
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [currentView]);
 
   const meta = VIEW_META[currentView];
+
+  // Authentication + onboarding guards.
+  useEffect(() => {
+    if (authStatus === "loading") return;
+
+    if (authStatus === "guest") {
+      if (meta.chrome !== "auth") {
+        // Remember where the guest was heading so login can return there.
+        if (meta.chrome === "app") {
+          setPendingView(currentView);
+        }
+        setView("login");
+      }
+      return;
+    }
+
+    // Authenticated: keep users out of auth chrome and route fresh accounts
+    // through onboarding (unless dismissed for this session).
+    if (meta.chrome === "auth") {
+      setView("dashboard");
+      return;
+    }
+    if (
+      user &&
+      !user.onboardingCompleted &&
+      !onboardingDismissed &&
+      currentView !== "onboarding"
+    ) {
+      setView("onboarding");
+    }
+  }, [authStatus, user, currentView, meta.chrome, onboardingDismissed, setView, setPendingView]);
+
   const ViewComponent = VIEW_COMPONENTS[currentView];
+
+  if (authStatus === "loading") {
+    return (
+      <div className="relative min-h-screen">
+        <AmbientBackground />
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex min-h-screen flex-col items-center justify-center gap-4"
+        >
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-blue-500 shadow-xl shadow-violet-500/25">
+            <BrainCircuit aria-hidden="true" className="size-6 text-white" />
+          </span>
+          <Loader2 aria-hidden="true" className="size-5 animate-spin text-violet-300" />
+          <p className="text-sm text-slate-500">Preparing your cockpit...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (meta.chrome === "app") {
     return (
