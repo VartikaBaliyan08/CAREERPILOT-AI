@@ -39,7 +39,7 @@ export const CORE_MODULES: ModuleMeta[] = [
       "Automated skill tagging with confidence scores",
     ],
     phase: "Phase 3",
-    status: "PARTIAL",
+    status: "LIVE",
     views: ["resume-analyzer"],
     accent: "violet",
   },
@@ -49,15 +49,15 @@ export const CORE_MODULES: ModuleMeta[] = [
     name: "Semantic Job Matching",
     tagline: "Right role, right fit",
     description:
-      "Embedding-based semantic matching between parsed resumes and job descriptions, with gap analysis.",
+      "Lexical semantic matching between parsed resumes and saved job posts — keyword coverage, TF-IDF text similarity, skill gap breakdown and prioritized improvement suggestions.",
     features: [
-      "Sentence-Transformer embeddings",
-      "Match score with breakdown",
+      "Job post saving with demand-side skill extraction",
+      "Match score with keyword/semantic sub-scores",
       "Matched vs. missing skill gap",
-      "Improvement suggestions",
+      "Prioritized improvement suggestions",
     ],
     phase: "Phase 3",
-    status: "PLANNED",
+    status: "LIVE",
     views: ["job-matching"],
     accent: "blue",
   },
@@ -67,16 +67,16 @@ export const CORE_MODULES: ModuleMeta[] = [
     name: "Interview Question Generator",
     tagline: "Questions tuned to you",
     description:
-      "Personalized question sets generated from resume, target role and difficulty preferences.",
+      "Personalized question sets generated from your resume skills, target role, seniority and difficulty preferences — every question carries a scoring rubric.",
     features: [
-      "Role-aware question sets",
-      "Category mix: technical, behavioral, system design",
-      "Difficulty calibration",
-      "Scoring rubric per question",
+      "Role-aware question sets from resume and job context",
+      "Category mix: technical, behavioral, system design, situational, HR",
+      "Difficulty calibration per seniority",
+      "Scoring rubric attached to every question",
     ],
     phase: "Phase 4",
-    status: "PLANNED",
-    views: ["question-generator", "interview-setup"],
+    status: "LIVE",
+    views: ["question-generator"],
     accent: "violet",
   },
   {
@@ -135,8 +135,8 @@ export const CORE_MODULES: ModuleMeta[] = [
   },
 ];
 
-export const FOUNDATION_PHASE = "Phase 1 — Foundation (current)";
+export const FOUNDATION_PHASE = "Phase 1 — Foundation (delivered)";
 
 /** Delivery phase currently being implemented (drives UI chips). */
-export const CURRENT_PHASE = "Phase 3";
-export const CURRENT_PHASE_LABEL = "Phase 3 — Resume Intelligence";
+export const CURRENT_PHASE = "Phase 4";
+export const CURRENT_PHASE_LABEL = "Phase 4 — Question Generation (live)";

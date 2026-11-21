@@ -85,6 +85,7 @@ model Resume {
   user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   skills  CandidateSkill[]
   matches ResumeMatch[]
+  interviews Interview[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -142,6 +143,7 @@ model JobDescription {
 
   user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   matches ResumeMatch[]
+  interviews Interview[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -189,9 +191,11 @@ model Interview {
   startedAt     DateTime?
   completedAt   DateTime?
 
-  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   questions       InterviewQuestion[]
   speechAnalytics SpeechAnalytics[]
+  resume  Resume?          @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  job     JobDescription?  @relation(fields: [jobId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
