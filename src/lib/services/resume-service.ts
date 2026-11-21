@@ -153,6 +153,61 @@ async function persistSkills(
 // NLP pipeline (shared by upload + reparse)
 // ---------------------------------------------------------------------------
 
+/**
+ * Deterministic resume readiness score (0..100), persisted to
+ * `Resume.atsScore` and snapshotted as the RESUME_ATS progress metric.
+ *
+ * This is the project's clearly-labelled development heuristic — an ATS-style
+ * document-quality check, NOT a semantic fit score. Factors:
+ *   contact completeness (20) · section structure (20) · experience depth (20)
+ *   · skill graph coverage (20) · text quality/quantification (20)
+ * Clamped to 10..98: no resume is ever a perfect 0 or a guaranteed 100.
+ */
+export function computeResumeAtsScore(
+  parsed: ParsedResume,
+  text: string,
+  skillCount: number
+): number {
+  let score = 0;
+
+  // 1. Contact completeness (20): email, phone, location, a profile link.
+  const contact = parsed.contact;
+  if (contact) {
+    const present = [
+      contact.email,
+      contact.phone,
+      contact.location,
+      contact.linkedin || contact.github || contact.portfolio,
+    ].filter(Boolean).length;
+    score += Math.round((present / 4) * 20);
+  }
+
+  // 2. Section structure (20): core sections the parser could find.
+  const sections = new Set((parsed.sectionsDetected ?? []).map((s) => s.toLowerCase()));
+  const coreSections = ["experience", "education", "skills", "projects", "certifications", "summary"];
+  const found = coreSections.filter((s) => sections.has(s)).length;
+  score += Math.min(20, Math.round((found / 4) * 20));
+
+  // 3. Experience depth (20): entries logged + years of coverage.
+  const experienceEntries = parsed.experience?.length ?? 0;
+  const years = parsed.totalExperienceYears ?? 0;
+  score += Math.min(12, experienceEntries * 4);
+  score += Math.min(8, Math.round(years * 1.6));
+
+  // 4. Skill graph coverage (20): extracted skills, saturating at 12.
+  score += Math.min(20, Math.round((skillCount / 12) * 20));
+
+  // 5. Text quality (20): length sweet spot + quantified bullets (digits/%).
+  const words = countWords(text);
+  const lengthScore =
+    words >= 600 ? 10 : words >= 300 ? 8 : words >= 150 ? 5 : words >= 80 ? 2 : 0;
+  score += lengthScore;
+  const quantified = (text.match(/\d+([.,]\d+)*\s*%|\b\d{2,}\b/g) ?? []).length;
+  score += Math.min(10, Math.floor(quantified / 3) * 2);
+
+  return Math.round(Math.min(98, Math.max(10, score)) * 10) / 10;
+}
+
 async function runParsingPipeline(
   userId: string,
   resumeId: string,
@@ -164,6 +219,8 @@ async function runParsingPipeline(
     requestResumeParse({ text, fileName, mimeType }),
     requestSkillExtraction(text),
   ]);
+  const skillCount = skillResult.skills.length;
+  const atsScore = computeResumeAtsScore(parsed, text, skillCount);
   await db.resume.update({
     where: { id: resumeId },
     data: {
@@ -171,9 +228,25 @@ async function runParsingPipeline(
       parsedJson: JSON.stringify(parsed),
       parseEngine: parsed.engine ?? skillResult.engine ?? null,
       parseError: null,
+      atsScore,
+      wordCount: countWords(text),
     },
   });
   await persistSkills(userId, resumeId, skillResult.skills);
+
+  // Progress snapshot feeds the RESUME_ATS trend (performance dashboard).
+  try {
+    await db.progressHistory.create({
+      data: {
+        userId,
+        metric: "RESUME_ATS",
+        value: atsScore,
+        contextJson: JSON.stringify({ resumeId, fileName, skillCount }),
+      },
+    });
+  } catch {
+    // A metrics failure never blocks the parse pipeline.
+  }
 }
 
 async function runPipelineOrMarkFailed(

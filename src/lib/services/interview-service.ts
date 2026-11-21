@@ -564,6 +564,27 @@ export async function submitAnswer(
         },
       });
       speech = toSpeechMetricsDto(row);
+
+      // Progress snapshot feeds the SPEECH_CLARITY trend (performance
+      // dashboard). A snapshot failure never blocks the answer flow.
+      if (typeof analysis.clarityScore === "number") {
+        try {
+          await db.progressHistory.create({
+            data: {
+              userId: interview.userId,
+              metric: "SPEECH_CLARITY",
+              value: analysis.clarityScore,
+              contextJson: JSON.stringify({
+                interviewId: interview.id,
+                answerId: answer.id,
+                role: interview.role,
+              }),
+            },
+          });
+        } catch {
+          // Non-fatal: metrics persistence best-effort.
+        }
+      }
     } catch (error) {
       console.warn(
         `[interview] speech analytics failed for answer ${answer.id}; continuing without metrics:`,

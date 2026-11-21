@@ -171,6 +171,7 @@ export const SERVICE_REGISTRY: ServicePackage[] = [
     phase: "Phase 7",
     endpoints: [
       { method: "GET", path: "/api/progress", purpose: "Metric history for trend charts" },
+      { method: "GET", path: "/api/progress/overview", purpose: "Performance overview — metric series, module stats, activity feed and roadmap milestones" },
     ],
   },
   {
