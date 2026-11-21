@@ -28,11 +28,13 @@ import {
   requestAnswerEvaluation,
   requestNextQuestion,
   requestQuestionGeneration,
+  requestSpeechAnalysis,
 } from "@/lib/services/interview-ai";
 import {
   INTERVIEW_LIMITS,
   type AdaptationEntryDto,
   type AnswerEvaluationDto,
+  type CompleteInterviewResultDto,
   type CreateInterviewInput,
   type GenerateQuestionsDto,
   type InterviewAnswerDto,
@@ -41,12 +43,14 @@ import {
   type InterviewMode,
   type InterviewQuestionDto,
   type InterviewReportDto,
+  type InterviewSpeechReportDto,
   type InterviewStatus,
   type InterviewSummaryDto,
   type SkillBreakdownEntryDto,
+  type SpeechAveragesDto,
+  type SpeechMetricsDto,
   type SubmitAnswerInput,
   type SubmitAnswerResultDto,
-  type CompleteInterviewResultDto,
 } from "@/lib/services/interviews";
 
 type InterviewRowWithCount = Prisma.InterviewGetPayload<{
@@ -201,6 +205,7 @@ function toAnswerDto(row: InterviewRowWithContent["answers"][number]): Interview
     questionId: row.questionId,
     transcript: row.transcript ?? "",
     answerMode: row.answerMode === "VOICE" ? "VOICE" : "TEXT",
+    audioUrl: row.audioUrl,
     durationSec: row.durationSec,
     submittedAt: row.submittedAt.toISOString(),
     evaluation: row.evaluation ? toEvaluationDto(row.evaluation) : null,
@@ -532,6 +537,42 @@ export async function submitAnswer(
     .sort((a, b) => a.orderIndex - b.orderIndex)
     .filter((q) => q.id !== question.id && !answeredQuestionIds.has(q.id));
 
+  // 4. Voice answers also get delivery analytics (WPM, fillers, pauses…).
+  //    A metrics failure never blocks the answer — it just reports null.
+  let speech: SpeechMetricsDto | null = null;
+  if (interview.mode === "VOICE") {
+    try {
+      const analysis = await requestSpeechAnalysis({
+        transcript: input.answerText,
+        durationSec: input.durationSec ?? null,
+      });
+      const row = await db.speechAnalytics.create({
+        data: {
+          interviewId: interview.id,
+          answerId: answer.id,
+          wordsPerMinute: analysis.wordsPerMinute,
+          fillerWordCount: analysis.fillerWordCount,
+          fillerBreakdownJson: JSON.stringify(analysis.fillerBreakdown),
+          pauseCount: analysis.pauseCount,
+          longestPauseSec: analysis.longestPauseSec,
+          totalSpeakSec: analysis.totalSpeakSec,
+          clarityScore: analysis.clarityScore,
+          confidenceScore: analysis.confidenceScore,
+          pacingScore: analysis.pacingScore,
+          vocabularyRichness: analysis.vocabularyRichness,
+          engine: analysis.engine,
+        },
+      });
+      speech = toSpeechMetricsDto(row);
+    } catch (error) {
+      console.warn(
+        `[interview] speech analytics failed for answer ${answer.id}; continuing without metrics:`,
+        error instanceof Error ? error.message : error
+      );
+      speech = null;
+    }
+  }
+
   let nextQuestion: InterviewQuestionDto | null =
     remaining.length > 0 ? toQuestionDto(remaining[0]) : null;
   let adaptation: SubmitAnswerResultDto["adaptation"] = null;
@@ -660,7 +701,91 @@ export async function submitAnswer(
       total: interview.questionCount,
     },
     status: "IN_PROGRESS",
+    speech,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Speech analytics for a voice session (Phase 6)
+// ---------------------------------------------------------------------------
+
+type SpeechAnalyticsRow = {
+  answerId: string | null;
+  wordsPerMinute: number | null;
+  fillerWordCount: number | null;
+  fillerBreakdownJson: string | null;
+  pauseCount: number | null;
+  longestPauseSec: number | null;
+  totalSpeakSec: number | null;
+  clarityScore: number | null;
+  confidenceScore: number | null;
+  pacingScore: number | null;
+  vocabularyRichness: number | null;
+  engine: string | null;
+  recordedAt: Date;
+};
+
+function toSpeechMetricsDto(row: SpeechAnalyticsRow, engineOverride?: string | null): SpeechMetricsDto {
+  let breakdown: Record<string, number> = {};
+  if (row.fillerBreakdownJson) {
+    try {
+      const parsed = JSON.parse(row.fillerBreakdownJson);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        breakdown = Object.fromEntries(
+          Object.entries(parsed as Record<string, unknown>)
+            .filter((entry): entry is [string, number] => typeof entry[1] === "number")
+        );
+      }
+    } catch {
+      breakdown = {};
+    }
+  }
+  return {
+    answerId: row.answerId,
+    wordsPerMinute: row.wordsPerMinute,
+    fillerWordCount: row.fillerWordCount,
+    fillerBreakdown: breakdown,
+    pauseCount: row.pauseCount,
+    longestPauseSec: row.longestPauseSec,
+    totalSpeakSec: row.totalSpeakSec,
+    clarityScore: row.clarityScore,
+    confidenceScore: row.confidenceScore,
+    pacingScore: row.pacingScore,
+    vocabularyRichness: row.vocabularyRichness,
+    engine: engineOverride ?? row.engine,
+    recordedAt: row.recordedAt.toISOString(),
+  };
+}
+
+function speechAverages(metrics: SpeechMetricsDto[]): SpeechAveragesDto {
+  const avg = (values: (number | null)[]): number | null => {
+    const filled = values.filter((v): v is number => typeof v === "number");
+    if (filled.length === 0) return null;
+    return Math.round((filled.reduce((sum, v) => sum + v, 0) / filled.length) * 10) / 10;
+  };
+  return {
+    answerCount: metrics.length,
+    clarityScore: avg(metrics.map((m) => m.clarityScore)),
+    confidenceScore: avg(metrics.map((m) => m.confidenceScore)),
+    pacingScore: avg(metrics.map((m) => m.pacingScore)),
+    vocabularyRichness: avg(metrics.map((m) => m.vocabularyRichness)),
+    wordsPerMinute: avg(metrics.map((m) => m.wordsPerMinute)),
+    fillerWordCount: avg(metrics.map((m) => m.fillerWordCount)),
+  };
+}
+
+/** Delivery metrics for a voice session — per answer plus session averages. */
+export async function getInterviewSpeech(
+  userId: string,
+  interviewId: string
+): Promise<InterviewSpeechReportDto> {
+  const interview = await getOwnedInterview(userId, interviewId);
+  const rows = await db.speechAnalytics.findMany({
+    where: { interviewId: interview.id },
+    orderBy: { recordedAt: "asc" as const },
+  });
+  const metrics = rows.map((row) => toSpeechMetricsDto(row));
+  return { metrics, averages: speechAverages(metrics) };
 }
 
 // ---------------------------------------------------------------------------

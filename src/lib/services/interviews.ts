@@ -96,9 +96,49 @@ export interface InterviewAnswerDto {
   questionId: string;
   transcript: string;
   answerMode: InterviewMode;
+  /** Authenticated playback URL for voice recordings (null for text answers). */
+  audioUrl: string | null;
   durationSec: number | null;
   submittedAt: string;
   evaluation: AnswerEvaluationDto | null;
+}
+
+// ---------------------------------------------------------------------------
+// Speech analytics (Phase 6 — voice room delivery metrics)
+// ---------------------------------------------------------------------------
+
+export interface SpeechMetricsDto {
+  answerId: string | null;
+  wordsPerMinute: number | null;
+  fillerWordCount: number | null;
+  /** Per-filler counts, e.g. { "um": 4, "like": 7 }. */
+  fillerBreakdown: Record<string, number>;
+  pauseCount: number | null;
+  longestPauseSec: number | null;
+  totalSpeakSec: number | null;
+  clarityScore: number | null;
+  confidenceScore: number | null;
+  pacingScore: number | null;
+  vocabularyRichness: number | null;
+  /** Analyzer provenance, e.g. "heuristic-prosody-v1". */
+  engine: string | null;
+  recordedAt: string;
+}
+
+export interface SpeechAveragesDto {
+  answerCount: number;
+  clarityScore: number | null;
+  confidenceScore: number | null;
+  pacingScore: number | null;
+  vocabularyRichness: number | null;
+  wordsPerMinute: number | null;
+  fillerWordCount: number | null;
+}
+
+export interface InterviewSpeechReportDto {
+  /** Oldest first; null answerId marks session-level rows. */
+  metrics: SpeechMetricsDto[];
+  averages: SpeechAveragesDto;
 }
 
 /** One adaptive decision recorded in the session log. */
@@ -182,6 +222,8 @@ export interface SubmitAnswerResultDto {
   } | null;
   progress: { answered: number; total: number };
   status: InterviewStatus;
+  /** Delivery metrics for voice answers; null when unavailable or text mode. */
+  speech: SpeechMetricsDto | null;
 }
 
 export interface SkillBreakdownEntryDto {

@@ -21,6 +21,7 @@ import {
   ListChecks,
   Loader2,
   MessagesSquare,
+  Mic,
   RefreshCw,
   Sparkles,
   Target,
@@ -35,6 +36,7 @@ import {
   SENIORITY_LEVELS,
   type InterviewDto,
   type InterviewListDto,
+  type InterviewMode,
   type InterviewStatus,
   type InterviewSummaryDto,
 } from "@/lib/services/interviews";
@@ -168,6 +170,7 @@ export function InterviewSetupView() {
   const [role, setRole] = useState("");
   const [seniority, setSeniority] = useState<string>("MID");
   const [difficulty, setDifficulty] = useState<string>("MIXED");
+  const [mode, setMode] = useState<InterviewMode>("TEXT");
   const [count, setCount] = useState<number>(INTERVIEW_LIMITS.DEFAULT_QUESTIONS);
   const [selectedResumeId, setSelectedResumeId] = useState<string | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string>("none");
@@ -299,7 +302,7 @@ export function InterviewSetupView() {
         data: {
           role: trimmedRole,
           seniority: seniority === "none" ? undefined : seniority,
-          mode: "TEXT",
+          mode,
           difficulty,
           questionCount: count,
           resumeId: selectedResumeId,
@@ -326,7 +329,7 @@ export function InterviewSetupView() {
     } finally {
       setStarting(false);
     }
-  }, [count, difficulty, enterRoom, fetchAll, role, selectedJobId, selectedResumeId, seniority, toast]);
+  }, [count, difficulty, enterRoom, fetchAll, mode, role, selectedJobId, selectedResumeId, seniority, toast]);
 
   const confirmDelete = useCallback(async () => {
     if (!deleteTarget) return;
@@ -356,7 +359,7 @@ export function InterviewSetupView() {
       <SectionHeading
         eyebrow="Interview Studio"
         title="Interview Setup"
-        description="Configure an adaptive text interview — questions are personalized from your resume, and the interviewer adjusts difficulty and focus as you answer."
+        description="Configure an adaptive interview — text or voice. Questions are personalized from your resume, and the interviewer adjusts difficulty and focus as you answer."
         action={
           <Button
             variant="outline"
@@ -511,6 +514,63 @@ export function InterviewSetupView() {
                 </div>
 
                 <div className="space-y-1.5">
+                  <Label className="text-xs text-slate-400">Interview mode</Label>
+                  <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Interview mode">
+                    {(
+                      [
+                        {
+                          value: "TEXT" as InterviewMode,
+                          icon: MessagesSquare,
+                          title: "Text",
+                          hint: "Type your answers",
+                        },
+                        {
+                          value: "VOICE" as InterviewMode,
+                          icon: Mic,
+                          title: "Voice",
+                          hint: "Speak, get transcribed + scored",
+                        },
+                      ] as const
+                    ).map((option) => {
+                      const Icon = option.icon;
+                      const selected = mode === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => setMode(option.value)}
+                          disabled={starting}
+                          className={cn(
+                            "flex min-h-[64px] flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors",
+                            selected
+                              ? "border-violet-400/40 bg-violet-500/[0.10]"
+                              : "border-white/[0.08] bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]"
+                          )}
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
+                            <Icon
+                              aria-hidden="true"
+                              className={cn("size-3.5", selected ? "text-violet-300" : "text-slate-500")}
+                            />
+                            {option.title}
+                          </span>
+                          <span className="text-[11px] leading-snug text-slate-500">{option.hint}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {mode === "VOICE" ? (
+                    <p className="flex items-start gap-2 text-[11px] leading-relaxed text-violet-300/80">
+                      <Mic aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                      Voice sessions record your microphone, transcribe each answer, score it and
+                      analyze your delivery. You can always fall back to typing inside the room.
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1.5">
                   <Label htmlFor="interview-resume" className="text-xs text-slate-400">
                     Resume <span className="text-rose-400">*</span>
                   </Label>
@@ -593,8 +653,8 @@ export function InterviewSetupView() {
 
                 <p className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-500">
                   <Info aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-                  Voice mode ships in a later phase — sessions run as adaptive text
-                  interviews for now.
+                  Questions are generated from your parsed resume — the room evaluates every answer
+                  against its rubric and adapts the next question.
                 </p>
               </div>
             </GlassCard>

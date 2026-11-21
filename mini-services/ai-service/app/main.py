@@ -66,7 +66,7 @@ def health() -> dict:
             "question_generation": "live-heuristic",
             "adaptive_interviewing": "live-heuristic",
             "answer_evaluation": "live-heuristic",
-            "speech_analytics": "planned",
+            "speech_analytics": "live-heuristic",
             "career_recommendations": "planned",
         },
     }

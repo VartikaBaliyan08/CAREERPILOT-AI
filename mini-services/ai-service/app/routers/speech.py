@@ -1,33 +1,33 @@
-"""Speech analytics endpoint.
+"""Speech analytics endpoint (live, Phase 6).
 
-Foundation scaffold: the request contract is enforced below and the endpoint
-returns a structured 501 (NOT_IMPLEMENTED) until the Phase 6 speech pipeline
-(transcript-based metrics; ASR handled upstream by the backend) lands.
+Transcript-based delivery metrics for voice interview answers. ASR is handled
+upstream by the backend (browser recordings → transcript); this endpoint
+consumes transcripts only. The analyzer runs deterministic transcript
+heuristics ("heuristic-prosody-v1").
 """
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from app.core.responses import not_implemented
-from app.services.speech_analyzer import SpeechAnalyzerService
-
-# Registered service seam for Phase 6; import-only wiring (no calls yet).
-_SERVICE_SEAMS = (SpeechAnalyzerService,)
+from app.services.speech_analyzer import ENGINE_ID, SpeechAnalyzerService
 
 router = APIRouter(prefix="/ai/speech", tags=["speech"])
+
+# Live engine for the voice interview room.
+_SERVICE = SpeechAnalyzerService()
 
 
 class SpeechAnalysisRequest(BaseModel):
     """Input contract for POST /ai/speech/analyze."""
 
-    transcript: str = Field(min_length=10, description="Answer transcript (>= 10 chars).")
+    transcript: str = Field(min_length=1, description="Answer transcript from ASR.")
     duration_sec: float | None = Field(
-        default=None, description="Spoken duration in seconds, when known."
+        default=None, gt=0, description="Measured speaking duration in seconds, when known."
     )
 
 
 class SpeechAnalysisResult(BaseModel):
-    """Output contract for POST /ai/speech/analyze (Phase 6 delivery metrics)."""
+    """Output contract for POST /ai/speech/analyze."""
 
     words_per_minute: float
     filler_word_count: int
@@ -39,19 +39,16 @@ class SpeechAnalysisResult(BaseModel):
     confidence_score: float
     pacing_score: float
     vocabulary_richness: float
+    engine: str = ENGINE_ID
 
 
-@router.post(
-    "/analyze",
-    response_model=SpeechAnalysisResult,
-    responses={501: {"description": "Module not implemented yet."}},
-)
+@router.post("/analyze", response_model=SpeechAnalysisResult)
 def analyze_speech(payload: SpeechAnalysisRequest) -> SpeechAnalysisResult:
     """Analyze spoken delivery from an answer transcript.
 
-    Planned behavior (Phase 6): compute words-per-minute and total speaking
-    time, count fillers ("um", "uh", "like", ...) with a per-word breakdown,
-    estimate pauses from punctuation and timing gaps, and derive clarity,
-    confidence, pacing and vocabulary richness scores.
+    Computes words-per-minute and total speaking time (measured or estimated),
+    counts fillers with a per-filler breakdown, estimates pauses from
+    punctuation patterns and derives clarity, confidence, pacing and
+    vocabulary-richness scores.
     """
-    return not_implemented("speech-analytics", "Phase 6")
+    return _SERVICE.analyze(payload.transcript, payload.duration_sec)

@@ -320,6 +320,7 @@ model SpeechAnalytics {
   confidenceScore     Float? // 0..100
   pacingScore         Float? // 0..100
   vocabularyRichness  Float? // 0..100
+  engine              String? // analyzer provenance, e.g. "heuristic-prosody-v1"
 
   interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
 

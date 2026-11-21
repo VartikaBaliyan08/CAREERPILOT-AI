@@ -15,9 +15,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  AudioLines,
   BrainCircuit,
   CheckCircle2,
   ChevronDown,
@@ -26,6 +28,7 @@ import {
   Gauge,
   ListChecks,
   Loader2,
+  Mic,
   MessagesSquare,
   MinusCircle,
   RefreshCw,
@@ -44,7 +47,9 @@ import {
   type InterviewListDto,
   type InterviewQuestionDto,
   type InterviewReportDto,
+  type InterviewSpeechReportDto,
   type InterviewSummaryDto,
+  type SpeechMetricsDto,
   type SubmitAnswerResultDto,
   type CompleteInterviewResultDto,
 } from "@/lib/services/interviews";
@@ -52,8 +57,12 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useAppStore } from "@/stores/app-store";
 import { useInterviewUiStore } from "@/stores/interview-ui-store";
+import { useQuestionSpeaker, type QuestionSpeakerApi } from "@/hooks/use-question-speaker";
+import type { VoiceRecording } from "@/hooks/use-voice-recorder";
 import { GlassCard } from "@/components/shared/glass-card";
 import { SectionHeading } from "@/components/shared/section-heading";
+import { VoiceAnswerComposer } from "@/components/views/interview-room/voice-answer-composer";
+import { QuestionSpeakButton } from "@/components/views/interview-room/question-speak-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -218,10 +227,13 @@ function QuestionBubble({
   question,
   number,
   total,
+  speaker,
 }: {
   question: InterviewQuestionDto;
   number: number;
   total: number;
+  /** Present in voice sessions — adds the read-aloud control. */
+  speaker?: QuestionSpeakerApi;
 }) {
   return (
     <div className="flex items-start gap-3">
@@ -249,6 +261,9 @@ function QuestionBubble({
               {question.skillTag}
             </Chip>
           ) : null}
+          {speaker ? (
+            <QuestionSpeakButton text={question.text} speaker={speaker} />
+          ) : null}
         </div>
         <p className="mt-2.5 text-sm leading-relaxed text-slate-100">{question.text}</p>
       </div>
@@ -257,13 +272,29 @@ function QuestionBubble({
 }
 
 function AnswerBubble({ answer }: { answer: InterviewAnswerDto }) {
+  const isVoice = answer.answerMode === "VOICE";
   return (
     <div className="flex items-start justify-end gap-3">
       <div className="min-w-0 max-w-[92%] flex-1 rounded-2xl rounded-tr-md border border-blue-400/20 bg-blue-500/[0.08] p-4">
         <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-200">
           {answer.transcript}
         </p>
-        <div className="mt-2 flex items-center justify-end gap-3 text-[11px] text-slate-500">
+        {isVoice && answer.audioUrl ? (
+          <audio
+            controls
+            preload="none"
+            src={answer.audioUrl}
+            className="mt-2.5 h-9 w-full max-w-xs"
+            aria-label="Play back your recorded answer"
+          />
+        ) : null}
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] text-slate-500">
+          {isVoice ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/25 bg-violet-500/10 px-2 py-0.5 text-violet-300">
+              <Mic aria-hidden="true" className="size-3" />
+              Voice answer
+            </span>
+          ) : null}
           {answer.durationSec !== null && answer.durationSec > 0 ? (
             <span className="inline-flex items-center gap-1">
               <Clock aria-hidden="true" className="size-3" />
@@ -498,6 +529,115 @@ function EmptyHint({
 }
 
 // ---------------------------------------------------------------------------
+// Delivery metrics (voice sessions) — per-answer + session averages
+// ---------------------------------------------------------------------------
+
+function mergeSpeechMetric(
+  prev: InterviewSpeechReportDto | null,
+  next: SpeechMetricsDto
+): InterviewSpeechReportDto {
+  const metrics = [...(prev?.metrics ?? []).filter((m) => m.answerId !== next.answerId), next];
+  const avg = (values: (number | null)[]): number | null => {
+    const filled = values.filter((v): v is number => typeof v === "number");
+    if (filled.length === 0) return null;
+    return Math.round((filled.reduce((sum, v) => sum + v, 0) / filled.length) * 10) / 10;
+  };
+  return {
+    metrics,
+    averages: {
+      answerCount: metrics.length,
+      clarityScore: avg(metrics.map((m) => m.clarityScore)),
+      confidenceScore: avg(metrics.map((m) => m.confidenceScore)),
+      pacingScore: avg(metrics.map((m) => m.pacingScore)),
+      vocabularyRichness: avg(metrics.map((m) => m.vocabularyRichness)),
+      wordsPerMinute: avg(metrics.map((m) => m.wordsPerMinute)),
+      fillerWordCount: avg(metrics.map((m) => m.fillerWordCount)),
+    },
+  };
+}
+
+function DeliveryMetricsCard({ report }: { report: InterviewSpeechReportDto | null }) {
+  const perAnswer = report?.metrics.filter((m) => m.answerId !== null) ?? [];
+  const averages = report?.averages;
+  return (
+    <GlassCard accent="violet" className="p-6">
+      <div className="flex items-center gap-2.5">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-violet-400/25 bg-violet-500/10">
+          <Activity aria-hidden="true" className="size-4 text-violet-300" />
+        </span>
+        <div>
+          <h3 className="text-sm font-semibold tracking-tight text-slate-100">Delivery metrics</h3>
+          <p className="text-xs text-slate-500">How you sound — pacing, fillers, clarity</p>
+        </div>
+      </div>
+
+      {averages && averages.answerCount > 0 ? (
+        <>
+          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[0.06] pt-4 text-xs">
+            <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+              <p className="text-[10px] uppercase tracking-wider text-slate-500">Speaking pace</p>
+              <p className="mt-1 font-semibold tabular-nums text-slate-200">
+                {averages.wordsPerMinute !== null ? `${Math.round(averages.wordsPerMinute)} wpm` : "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+              <p className="text-[10px] uppercase tracking-wider text-slate-500">Filler words</p>
+              <p className="mt-1 font-semibold tabular-nums text-slate-200">
+                {averages.fillerWordCount !== null
+                  ? `${Math.round(averages.fillerWordCount)} per answer`
+                  : "—"}
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 space-y-2.5 border-t border-white/[0.06] pt-4">
+            {averages.clarityScore !== null ? <ScoreBar label="Clarity" value={averages.clarityScore} /> : null}
+            {averages.confidenceScore !== null ? (
+              <ScoreBar label="Confidence" value={averages.confidenceScore} />
+            ) : null}
+            {averages.pacingScore !== null ? <ScoreBar label="Pacing" value={averages.pacingScore} /> : null}
+            {averages.vocabularyRichness !== null ? (
+              <ScoreBar label="Vocabulary richness" value={averages.vocabularyRichness} />
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <p className="mt-4 border-t border-white/[0.06] pt-4 text-xs leading-relaxed text-slate-500">
+          Submit your first voice answer and your pacing, filler-word and clarity metrics will
+          appear here.
+        </p>
+      )}
+
+      {perAnswer.length > 0 ? (
+        <div className="custom-scrollbar mt-4 max-h-56 space-y-2 overflow-y-auto border-t border-white/[0.06] pr-1 pt-4">
+          {perAnswer.map((entry) => (
+            <div
+              key={entry.answerId ?? entry.recordedAt}
+              className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[11px]"
+            >
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-400">
+                <AudioLines aria-hidden="true" className="size-3 shrink-0 text-violet-300" />
+                <span className="truncate">
+                  {entry.wordsPerMinute !== null ? `${Math.round(entry.wordsPerMinute)} wpm` : "—"}
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums text-slate-500">
+                {entry.fillerWordCount ?? 0} fillers · {entry.pauseCount ?? 0} pauses
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {report?.metrics.some((m) => m.engine) ? (
+        <p className="mt-3 text-[10px] uppercase tracking-wider text-slate-600">
+          Analyzed by {report.metrics.find((m) => m.engine)?.engine}
+        </p>
+      ) : null}
+    </GlassCard>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main view
 // ---------------------------------------------------------------------------
 
@@ -526,6 +666,13 @@ export function InterviewRoomView() {
     { reason: string; source: "planned" | "adaptive" } | null
   >(null);
 
+  // Voice room (Phase 6)
+  const speaker = useQuestionSpeaker();
+  const [speechReport, setSpeechReport] = useState<InterviewSpeechReportDto | null>(null);
+  const [uploadingAudio, setUploadingAudio] = useState(false);
+  const hasInteractedRef = useRef(false);
+  const autoReadRef = useRef<string | null>(null);
+
   // Generate (CREATED session without questions)
   const [generating, setGenerating] = useState(false);
 
@@ -536,6 +683,8 @@ export function InterviewRoomView() {
 
   const transcriptRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  const isVoice = interview?.mode === "VOICE";
 
   // -------------------------------------------------------------------------
   // Derived transcript
@@ -601,6 +750,8 @@ export function InterviewRoomView() {
         setDetailLoading(true);
         setReport(null);
         setNextAdaptation(null);
+        setSpeechReport(null);
+        autoReadRef.current = null;
       }
       setDetailError(null);
       try {
@@ -616,6 +767,18 @@ export function InterviewRoomView() {
             method: "POST",
           });
           setReport(completed.report);
+        }
+        // Voice sessions also load their delivery analytics.
+        if (data.interview.mode === "VOICE") {
+          try {
+            const speech = await apiRequest<InterviewSpeechReportDto>({
+              url: `/api/interviews/${id}/speech`,
+              method: "GET",
+            });
+            setSpeechReport(speech);
+          } catch {
+            setSpeechReport(null);
+          }
         }
         setAnswerText("");
         setElapsed(0);
@@ -683,6 +846,30 @@ export function InterviewRoomView() {
     };
   }, [currentQuestionId]);
 
+  // Track the first interaction so the interviewer may auto-read questions
+  // (browsers block audio playback before a user gesture).
+  useEffect(() => {
+    const markInteracted = () => {
+      hasInteractedRef.current = true;
+    };
+    window.addEventListener("pointerdown", markInteracted, { once: true });
+    window.addEventListener("keydown", markInteracted, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", markInteracted);
+      window.removeEventListener("keydown", markInteracted);
+    };
+  }, []);
+
+  // Voice rooms: auto-read the current question once the user has interacted.
+  const currentQuestionText = currentQuestion?.text ?? null;
+  useEffect(() => {
+    if (!isVoice || !currentQuestionId || !currentQuestionText) return;
+    if (!hasInteractedRef.current) return;
+    if (autoReadRef.current === currentQuestionId) return;
+    autoReadRef.current = currentQuestionId;
+    void speaker.speak(currentQuestionText);
+  }, [isVoice, currentQuestionId, currentQuestionText, speaker]);
+
   // Auto-scroll the transcript as the conversation grows.
   useEffect(() => {
     const node = transcriptRef.current;
@@ -695,102 +882,182 @@ export function InterviewRoomView() {
   // Mutations
   // -------------------------------------------------------------------------
 
-  const submitAnswer = useCallback(async () => {
-    if (!interview || !currentQuestion) return;
-    setSubmitError(null);
-    setSubmitting(true);
-    try {
-      const data = await apiRequest<SubmitAnswerResultDto>({
-        url: `/api/interviews/${interview.id}/answers`,
-        method: "POST",
-        data: {
-          questionId: currentQuestion.id,
-          answerText: answerText.trim(),
-          durationSec: Math.min(elapsed, 7200),
-        },
-        timeout: 90000,
-      });
-
-      // Fold the result into the local session state.
-      setInterview((prev) => {
-        if (!prev) return prev;
-        const answers = [...prev.answers, data.answer];
-        const answeredIds = new Set(prev.answers.map((a) => a.questionId));
-        const existingIds = new Set(prev.questions.map((q) => q.id));
-        const questions = [...prev.questions];
-        if (data.nextQuestion && !existingIds.has(data.nextQuestion.id)) {
-          // Adaptive replacement: drop the displaced planned question the
-          // server deleted (it was never asked), then append the new one.
-          const displaced = [...prev.questions]
-            .sort((a, b) => a.orderIndex - b.orderIndex)
-            .find(
-              (q) => q.id !== data.answer.questionId && !answeredIds.has(q.id)
-            );
-          if (displaced && displaced.id !== data.nextQuestion.id) {
-            const idx = questions.findIndex((q) => q.id === displaced.id);
-            if (idx >= 0) questions.splice(idx, 1);
-          }
-          questions.push(data.nextQuestion);
-        }
-        const adaptations =
-          data.adaptation && data.adaptation.source === "adaptive"
-            ? [
-                ...prev.adaptations,
-                {
-                  afterQuestionId: data.answer.questionId,
-                  reason: data.adaptation.reason,
-                  source: data.adaptation.source,
-                  difficulty: data.adaptation.difficulty,
-                  createdAt: new Date().toISOString(),
-                },
-              ]
-            : prev.adaptations;
-        return {
-          ...prev,
-          answers,
-          questions,
-          adaptations,
-          status: "IN_PROGRESS",
-          currentQuestionId: data.nextQuestion?.id ?? null,
-        };
-      });
-
-      if (data.adaptation && data.nextQuestion) {
-        setNextAdaptation({ reason: data.adaptation.reason, source: data.adaptation.source });
-      } else {
-        setNextAdaptation(null);
-      }
-      setAnswerText("");
-      setElapsed(0);
-      if (data.nextQuestion) {
-        toast({
-          title: `Scored ${Math.round(data.answer.evaluation?.overallScore ?? 0)}/100`,
-          description: data.adaptation
-            ? "The interviewer adjusted the next question."
-            : "Next question is up.",
+  /** Persist the raw capture as a replayable recording (non-fatal on failure). */
+  const uploadRecording = useCallback(
+    async (interviewId: string, answerId: string, capture: VoiceRecording) => {
+      setUploadingAudio(true);
+      try {
+        const extension = capture.mimeType.includes("mp4")
+          ? "m4a"
+          : capture.mimeType.includes("wav")
+            ? "wav"
+            : capture.mimeType.includes("ogg")
+              ? "ogg"
+              : capture.mimeType.includes("mpeg")
+                ? "mp3"
+                : "webm";
+        const form = new FormData();
+        form.append("audio", capture.blob, `answer.${extension}`);
+        form.append("durationSec", String(capture.durationSec));
+        const stored = await apiRequest<{ audioUrl: string; durationSec: number | null }>({
+          url: `/api/interviews/${interviewId}/answers/${answerId}/audio`,
+          method: "POST",
+          data: form,
+          timeout: 60000,
         });
-      } else {
+        setInterview((prev) =>
+          prev
+            ? {
+                ...prev,
+                answers: prev.answers.map((answer) =>
+                  answer.id === answerId
+                    ? {
+                        ...answer,
+                        audioUrl: stored.audioUrl,
+                        durationSec: stored.durationSec ?? answer.durationSec,
+                      }
+                    : answer
+                ),
+              }
+            : prev
+        );
+      } catch {
         toast({
-          title: `Scored ${Math.round(data.answer.evaluation?.overallScore ?? 0)}/100`,
-          description: "That was the last question — finish for your report.",
-        });
-      }
-    } catch (err) {
-      const message = errorMessage(err, "Could not submit the answer.");
-      setSubmitError(message);
-      if (err instanceof ApiClientError && (err.status === 409 || err.status === 404)) {
-        // Stale room state — reload the session to re-sync.
-        toast({
-          title: "Session state changed",
-          description: "Reloading the latest interview state.",
+          title: "Recording not saved",
+          description: "The scored answer is kept, but the audio replay could not be stored.",
           variant: "destructive",
         });
-        void loadDetail(interview.id, "silent");
+      } finally {
+        setUploadingAudio(false);
       }
-    } finally {
-      setSubmitting(false);
-    }
-  }, [answerText, currentQuestion, elapsed, interview, loadDetail, toast]);
+    },
+    [toast]
+  );
+
+  interface VoiceSubmitInput {
+    transcript: string;
+    durationSec: number;
+    getRecording: () => VoiceRecording | null;
+  }
+
+  const submitAnswer = useCallback(
+    async (voiceInput?: VoiceSubmitInput): Promise<boolean> => {
+      if (!interview || !currentQuestion) return false;
+      const answerTextFinal = voiceInput?.transcript ?? answerText.trim();
+      const durationFinal = voiceInput
+        ? Math.max(0, Math.round(voiceInput.durationSec))
+        : Math.min(elapsed, 7200);
+      if (answerTextFinal.length < ANSWER_LIMITS.MIN_LENGTH) return false;
+      setSubmitError(null);
+      setSubmitting(true);
+      try {
+        const data = await apiRequest<SubmitAnswerResultDto>({
+          url: `/api/interviews/${interview.id}/answers`,
+          method: "POST",
+          data: {
+            questionId: currentQuestion.id,
+            answerText: answerTextFinal,
+            durationSec: durationFinal,
+          },
+          timeout: 90000,
+        });
+
+        // Fold the result into the local session state.
+        setInterview((prev) => {
+          if (!prev) return prev;
+          const answers = [...prev.answers, data.answer];
+          const answeredIds = new Set(prev.answers.map((a) => a.questionId));
+          const existingIds = new Set(prev.questions.map((q) => q.id));
+          const questions = [...prev.questions];
+          if (data.nextQuestion && !existingIds.has(data.nextQuestion.id)) {
+            // Adaptive replacement: drop the displaced planned question the
+            // server deleted (it was never asked), then append the new one.
+            const displaced = [...prev.questions]
+              .sort((a, b) => a.orderIndex - b.orderIndex)
+              .find(
+                (q) => q.id !== data.answer.questionId && !answeredIds.has(q.id)
+              );
+            if (displaced && displaced.id !== data.nextQuestion.id) {
+              const idx = questions.findIndex((q) => q.id === displaced.id);
+              if (idx >= 0) questions.splice(idx, 1);
+            }
+            questions.push(data.nextQuestion);
+          }
+          const adaptations =
+            data.adaptation && data.adaptation.source === "adaptive"
+              ? [
+                  ...prev.adaptations,
+                  {
+                    afterQuestionId: data.answer.questionId,
+                    reason: data.adaptation.reason,
+                    source: data.adaptation.source,
+                    difficulty: data.adaptation.difficulty,
+                    createdAt: new Date().toISOString(),
+                  },
+                ]
+              : prev.adaptations;
+          return {
+            ...prev,
+            answers,
+            questions,
+            adaptations,
+            status: "IN_PROGRESS",
+            currentQuestionId: data.nextQuestion?.id ?? null,
+          };
+        });
+
+        if (data.adaptation && data.nextQuestion) {
+          setNextAdaptation({ reason: data.adaptation.reason, source: data.adaptation.source });
+        } else {
+          setNextAdaptation(null);
+        }
+        setAnswerText("");
+        setElapsed(0);
+
+        // Voice session extras: delivery metrics + audio replay storage.
+        if (data.speech) setSpeechReport((prev) => mergeSpeechMetric(prev, data.speech!));
+        if (voiceInput && data.answer.id) {
+          const capture = voiceInput.getRecording();
+          if (capture) {
+            void uploadRecording(interview.id, data.answer.id, capture);
+          }
+        }
+
+        if (data.nextQuestion) {
+          toast({
+            title: `Scored ${Math.round(data.answer.evaluation?.overallScore ?? 0)}/100`,
+            description: data.adaptation
+              ? "The interviewer adjusted the next question."
+              : data.speech
+                ? "Next question is up — delivery metrics are in the side panel."
+                : "Next question is up.",
+          });
+        } else {
+          toast({
+            title: `Scored ${Math.round(data.answer.evaluation?.overallScore ?? 0)}/100`,
+            description: "That was the last question — finish for your report.",
+          });
+        }
+        return true;
+      } catch (err) {
+        const message = errorMessage(err, "Could not submit the answer.");
+        setSubmitError(message);
+        if (err instanceof ApiClientError && (err.status === 409 || err.status === 404)) {
+          // Stale room state — reload the session to re-sync.
+          toast({
+            title: "Session state changed",
+            description: "Reloading the latest interview state.",
+            variant: "destructive",
+          });
+          void loadDetail(interview.id, "silent");
+        }
+        return false;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [answerText, currentQuestion, elapsed, interview, loadDetail, toast, uploadRecording]
+  );
 
   const generateSet = useCallback(async () => {
     if (!interview) return;
@@ -843,10 +1110,12 @@ export function InterviewRoomView() {
   }, [interview, toast]);
 
   const leaveRoom = useCallback(() => {
+    speaker.stop();
     setActiveInterviewId(null);
     setInterview(null);
     setReport(null);
-  }, [setActiveInterviewId]);
+    setSpeechReport(null);
+  }, [setActiveInterviewId, speaker]);
 
   // -------------------------------------------------------------------------
   // Render
@@ -974,7 +1243,7 @@ export function InterviewRoomView() {
       <SectionHeading
         eyebrow="Interview Studio"
         title={interview.role}
-        description={`Adaptive text interview · ${
+        description={`${isVoice ? "Adaptive voice interview" : "Adaptive text interview"} · ${
           DIFFICULTY_LABELS[interview.difficulty] ?? interview.difficulty
         } start · ${interview.seniority ?? "unspecified"} seniority${
           interview.jobTitle ? ` · targeting ${interview.jobTitle}` : ""
@@ -1065,6 +1334,7 @@ export function InterviewRoomView() {
                           question={question}
                           number={question.orderIndex + 1}
                           total={totalCount}
+                          speaker={isVoice ? speaker : undefined}
                         />
                         {answer ? (
                           <>
@@ -1095,6 +1365,13 @@ export function InterviewRoomView() {
                             <p className="text-xs text-violet-300/70">{SUBMIT_STAGES[submitStage]}</p>
                           </div>
                         </div>
+                      ) : isVoice ? (
+                        <VoiceAnswerComposer
+                          disabled={submitting || uploadingAudio}
+                          onSubmit={async (transcript, durationSec, getRecording) =>
+                            submitAnswer({ transcript, durationSec, getRecording })
+                          }
+                        />
                       ) : (
                         <div className="rounded-xl border border-blue-400/20 bg-blue-500/[0.05] p-4">
                           <div className="flex items-center justify-between gap-2">
@@ -1302,6 +1579,9 @@ export function InterviewRoomView() {
             )}
           </GlassCard>
 
+          {/* Delivery metrics — voice sessions only */}
+          {isVoice ? <DeliveryMetricsCard report={speechReport} /> : null}
+
           {/* Adaptation log */}
           {interview.adaptations.length > 0 ? (
             <GlassCard className="p-6">
@@ -1400,6 +1680,21 @@ function SessionRow({
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-slate-200">{session.role}</p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium",
+              session.mode === "VOICE"
+                ? "border-violet-400/25 bg-violet-500/10 text-violet-300"
+                : "border-white/10 bg-white/[0.04] text-slate-400"
+            )}
+          >
+            {session.mode === "VOICE" ? (
+              <Mic aria-hidden="true" className="size-2.5" />
+            ) : (
+              <MessagesSquare aria-hidden="true" className="size-2.5" />
+            )}
+            {session.mode === "VOICE" ? "Voice" : "Text"}
+          </span>
           <span>{DIFFICULTY_LABELS[session.difficulty] ?? session.difficulty}</span>
           <span>·</span>
           <span>

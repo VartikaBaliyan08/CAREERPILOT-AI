@@ -141,11 +141,15 @@ export const SERVICE_REGISTRY: ServicePackage[] = [
   {
     id: "speech",
     domain: "speech",
-    responsibility: "Speech and communication analytics",
+    responsibility:
+      "Voice interview pipeline (WebRTC capture, ASR transcription, TTS question read-aloud) and delivery analytics",
     phase: "Phase 6",
     endpoints: [
-      { method: "POST", path: "/api/interviews/:id/speech", purpose: "Persist AI speech analytics" },
-      { method: "GET", path: "/api/speech/summary", purpose: "Communication metrics across interviews" },
+      { method: "POST", path: "/api/voice/transcribe", purpose: "Transcribe a recorded answer (WebRTC/MediaRecorder webm/mp4/wav audio) via ASR" },
+      { method: "POST", path: "/api/voice/speak", purpose: "Interviewer voice — question text-to-speech (WAV, server-cached)" },
+      { method: "POST", path: "/api/interviews/:id/answers/:answerId/audio", purpose: "Attach the raw voice recording to a submitted answer (ownership enforced)" },
+      { method: "GET", path: "/api/answers/:answerId/audio", purpose: "Stream a stored answer recording (ownership enforced)" },
+      { method: "GET", path: "/api/interviews/:id/speech", purpose: "Delivery metrics for a voice session (WPM, fillers, pauses, clarity/confidence/pacing/vocabulary) + averages" },
     ],
   },
   {
