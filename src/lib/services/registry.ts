@@ -150,6 +150,7 @@ export const SERVICE_REGISTRY: ServicePackage[] = [
       { method: "POST", path: "/api/interviews/:id/answers/:answerId/audio", purpose: "Attach the raw voice recording to a submitted answer (ownership enforced)" },
       { method: "GET", path: "/api/answers/:answerId/audio", purpose: "Stream a stored answer recording (ownership enforced)" },
       { method: "GET", path: "/api/interviews/:id/speech", purpose: "Delivery metrics for a voice session (WPM, fillers, pauses, clarity/confidence/pacing/vocabulary) + averages" },
+      { method: "GET", path: "/api/speech/overview", purpose: "Cross-session speech analytics — KPI totals, per-answer trend, filler histogram and session summaries" },
     ],
   },
   {

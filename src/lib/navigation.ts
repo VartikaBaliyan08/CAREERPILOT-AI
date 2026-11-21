@@ -147,7 +147,7 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
     shortLabel: "Speech",
     description: "Pace, filler words, pauses and communication clarity.",
     phase: "Phase 6",
-    status: "SCAFFOLD",
+    status: "ACTIVE",
     icon: "AudioLines",
     chrome: "app",
     group: "Insights",
