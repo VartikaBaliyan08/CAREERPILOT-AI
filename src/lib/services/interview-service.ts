@@ -1,32 +1,52 @@
 // ============================================================================
-// CareerPilot AI — Interview & Question Service (Phase 4)
+// CareerPilot AI — Interview Service (Phase 4 + 5)
 // ============================================================================
-// Interview session lifecycle and personalized question generation with
-// ownership checks. A session snapshots its personalization sources
-// (resumeId / jobId / seniority) at creation; question generation reads the
-// stored resume + job text, calls the AI service's personalized engine and
-// persists the set into interview_questions with rubrics. Re-generating a
-// session replaces its question set in place.
+// Interview session lifecycle, personalized question generation and the
+// adaptive text interview room flow, all with ownership checks.
+//
+// Room loop (submitAnswer): the answer is evaluated against its question's
+// rubric by the AI service, persisted with the answer, then the adaptive
+// engine replays the session history to pick the next question — either
+// keeping the planned set (order preserved) or generating one targeted
+// replacement at the paced difficulty (the displaced planned question is
+// removed; it was never asked). Every decision is logged in configJson.
+//
+// completeInterview: aggregates the per-answer evaluations into an honest
+// session report (overall score, verdict, strengths, improvements, skill
+// breakdown) and snapshots the score into progress_history.
 //
 // Failure policy: invalid input/ownership failures surface as 4xx before
-// any write. An AI failure during generation surfaces as 502 and the
-// session stays intact (it simply has no questions yet).
+// any write. An AI evaluation failure surfaces as 502 with nothing stored
+// (the client keeps the draft). An adaptive-engine failure after a stored
+// answer degrades gracefully — the session continues on the planned order.
 // ============================================================================
 
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { Errors } from "@/lib/api/errors";
-import { requestQuestionGeneration } from "@/lib/services/interview-ai";
+import {
+  requestAnswerEvaluation,
+  requestNextQuestion,
+  requestQuestionGeneration,
+} from "@/lib/services/interview-ai";
 import {
   INTERVIEW_LIMITS,
+  type AdaptationEntryDto,
+  type AnswerEvaluationDto,
   type CreateInterviewInput,
   type GenerateQuestionsDto,
+  type InterviewAnswerDto,
   type InterviewDto,
   type InterviewListDto,
   type InterviewMode,
+  type InterviewQuestionDto,
+  type InterviewReportDto,
   type InterviewStatus,
   type InterviewSummaryDto,
-  type InterviewQuestionDto,
+  type SkillBreakdownEntryDto,
+  type SubmitAnswerInput,
+  type SubmitAnswerResultDto,
+  type CompleteInterviewResultDto,
 } from "@/lib/services/interviews";
 
 type InterviewRowWithCount = Prisma.InterviewGetPayload<{
@@ -37,13 +57,56 @@ type InterviewRowWithCount = Prisma.InterviewGetPayload<{
   };
 }>;
 
-type InterviewRowWithQuestions = Prisma.InterviewGetPayload<{
+type InterviewRowWithContent = Prisma.InterviewGetPayload<{
   include: {
     questions: true;
+    answers: { include: { evaluation: true } };
     resume: { select: { fileName: true } };
     job: { select: { title: true } };
   };
 }>;
+
+const INTERVIEW_INCLUDE = {
+  questions: true,
+  answers: {
+    orderBy: { submittedAt: "asc" as const },
+    include: { evaluation: true },
+  },
+  resume: { select: { fileName: true } },
+  job: { select: { title: true } },
+} satisfies Prisma.InterviewInclude;
+
+// ---------------------------------------------------------------------------
+// Config JSON (v2: { seniority, adaptations[], summary? })
+// ---------------------------------------------------------------------------
+
+interface InterviewConfig {
+  seniority: string | null;
+  adaptations: AdaptationEntryDto[];
+  summary?: InterviewReportDto;
+}
+
+function readConfig(configJson: string | null): InterviewConfig {
+  const empty: InterviewConfig = { seniority: null, adaptations: [] };
+  if (!configJson) return empty;
+  try {
+    const parsed = JSON.parse(configJson) as Partial<InterviewConfig>;
+    return {
+      seniority: typeof parsed.seniority === "string" ? parsed.seniority : null,
+      adaptations: Array.isArray(parsed.adaptations)
+        ? parsed.adaptations.filter(
+            (entry): entry is AdaptationEntryDto =>
+              !!entry && typeof entry === "object" &&
+              typeof entry.afterQuestionId === "string" &&
+              typeof entry.reason === "string"
+          )
+        : [],
+      summary: parsed.summary,
+    };
+  } catch {
+    return empty;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // DTO mapping
@@ -93,7 +156,76 @@ function toQuestionDto(row: {
   };
 }
 
-function toInterviewDto(row: InterviewRowWithQuestions): InterviewDto {
+function toEvaluationDto(row: {
+  id: string;
+  contentScore: number | null;
+  clarityScore: number | null;
+  relevanceScore: number | null;
+  structureScore: number | null;
+  overallScore: number | null;
+  strengthsJson: string | null;
+  improvementsJson: string | null;
+  suggestedAnswer: string | null;
+  feedbackText: string | null;
+  model: string | null;
+  createdAt: Date;
+}): AnswerEvaluationDto {
+  const parseList = (json: string | null): string[] => {
+    if (!json) return [];
+    try {
+      const parsed = JSON.parse(json);
+      return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  return {
+    id: row.id,
+    contentScore: row.contentScore ?? 0,
+    clarityScore: row.clarityScore ?? 0,
+    relevanceScore: row.relevanceScore ?? 0,
+    structureScore: row.structureScore ?? 0,
+    overallScore: row.overallScore ?? 0,
+    strengths: parseList(row.strengthsJson),
+    improvements: parseList(row.improvementsJson),
+    suggestedAnswer: row.suggestedAnswer,
+    feedbackText: row.feedbackText,
+    model: row.model,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toAnswerDto(row: InterviewRowWithContent["answers"][number]): InterviewAnswerDto {
+  return {
+    id: row.id,
+    questionId: row.questionId,
+    transcript: row.transcript ?? "",
+    answerMode: row.answerMode === "VOICE" ? "VOICE" : "TEXT",
+    durationSec: row.durationSec,
+    submittedAt: row.submittedAt.toISOString(),
+    evaluation: row.evaluation ? toEvaluationDto(row.evaluation) : null,
+  };
+}
+
+/** First unanswered question in session order — the one awaiting an answer. */
+function resolveCurrentQuestionId(
+  questions: InterviewQuestionDto[],
+  answeredQuestionIds: Set<string>
+): string | null {
+  const next = [...questions]
+    .sort((a, b) => a.orderIndex - b.orderIndex)
+    .find((question) => !answeredQuestionIds.has(question.id));
+  return next?.id ?? null;
+}
+
+function toInterviewDto(row: InterviewRowWithContent): InterviewDto {
+  const config = readConfig(row.configJson);
+  const questions = [...row.questions]
+    .sort((a, b) => a.orderIndex - b.orderIndex)
+    .map(toQuestionDto);
+  const answers = [...row.answers]
+    .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime())
+    .map(toAnswerDto);
   return {
     id: row.id,
     userId: row.userId,
@@ -104,24 +236,21 @@ function toInterviewDto(row: InterviewRowWithQuestions): InterviewDto {
     questionCount: row.questionCount,
     resumeId: row.resumeId,
     jobId: row.jobId,
-    seniority: row.configJson ? readSeniority(row.configJson) : null,
+    seniority: config.seniority,
     resumeFileName: row.resume?.fileName ?? null,
     jobTitle: row.job?.title ?? null,
-    questions: [...row.questions]
-      .sort((a, b) => a.orderIndex - b.orderIndex)
-      .map(toQuestionDto),
+    questions,
+    answers,
+    currentQuestionId: resolveCurrentQuestionId(
+      questions,
+      new Set(answers.map((answer) => answer.questionId))
+    ),
+    adaptations: config.adaptations,
+    startedAt: row.startedAt?.toISOString() ?? null,
+    completedAt: row.completedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-function readSeniority(configJson: string): string | null {
-  try {
-    const config = JSON.parse(configJson) as { seniority?: string };
-    return typeof config.seniority === "string" ? config.seniority : null;
-  } catch {
-    return null;
-  }
 }
 
 function toSummaryDto(row: InterviewRowWithCount): InterviewSummaryDto {
@@ -147,14 +276,10 @@ function toSummaryDto(row: InterviewRowWithCount): InterviewSummaryDto {
 async function getOwnedInterview(
   userId: string,
   interviewId: string
-): Promise<InterviewRowWithQuestions> {
+): Promise<InterviewRowWithContent> {
   const row = await db.interview.findUnique({
     where: { id: interviewId },
-    include: {
-      questions: true,
-      resume: { select: { fileName: true } },
-      job: { select: { title: true } },
-    },
+    include: INTERVIEW_INCLUDE,
   });
   if (!row || row.userId !== userId) {
     throw Errors.notFound("Interview session not found.");
@@ -223,7 +348,7 @@ export async function createInterview(
       questionCount: input.questionCount,
       resumeId: input.resumeId ?? null,
       jobId: input.jobId ?? null,
-      configJson: JSON.stringify({ seniority: input.seniority ?? null }),
+      configJson: JSON.stringify({ seniority: input.seniority ?? null, adaptations: [] }),
     },
     include: {
       _count: { select: { questions: true } },
@@ -287,7 +412,7 @@ export async function generateQuestions(
     resumeId: interview.resumeId,
     jobId: interview.jobId,
   });
-  const seniority = interview.configJson ? readSeniority(interview.configJson) : null;
+  const seniority = readConfig(interview.configJson).seniority;
 
   const result = await requestQuestionGeneration({
     role: interview.role,
@@ -321,4 +446,339 @@ export async function generateQuestions(
     interview: toInterviewDto(await getOwnedInterview(userId, interviewId)),
     engine: result.engine,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Room flow: answer submission with evaluation + adaptation (Phase 5)
+// ---------------------------------------------------------------------------
+
+export async function submitAnswer(
+  userId: string,
+  interviewId: string,
+  input: SubmitAnswerInput
+): Promise<SubmitAnswerResultDto> {
+  const interview = await getOwnedInterview(userId, interviewId);
+  if (interview.status === "COMPLETED") {
+    throw Errors.conflict("This session is completed — answers are frozen.");
+  }
+  if (interview.status === "ABANDONED") {
+    throw Errors.conflict("This session was abandoned — start a new one.");
+  }
+  if (interview.questions.length === 0) {
+    throw Errors.conflict("This session has no questions yet — generate a set first.");
+  }
+
+  const question = interview.questions.find((q) => q.id === input.questionId);
+  if (!question) {
+    throw Errors.notFound("Question not found in this session.");
+  }
+  const answeredQuestionIds = new Set(interview.answers.map((a) => a.questionId));
+  if (answeredQuestionIds.has(question.id)) {
+    throw Errors.conflict("This question was already answered.");
+  }
+  const currentQuestionId = resolveCurrentQuestionId(
+    interview.questions.map(toQuestionDto),
+    answeredQuestionIds
+  );
+  if (currentQuestionId !== question.id) {
+    throw Errors.conflict("Answer the current question first — questions run in session order.");
+  }
+
+  // Transition CREATED → IN_PROGRESS on the first answer.
+  if (interview.status === "CREATED") {
+    await db.interview.update({
+      where: { id: interview.id },
+      data: { status: "IN_PROGRESS", startedAt: new Date() },
+    });
+  }
+
+  // 1. Evaluate against the rubric (nothing is stored when this fails).
+  const evaluation = await requestAnswerEvaluation({
+    questionText: question.text,
+    answerText: input.answerText,
+    rubricPoints: toQuestionDto(question).rubricPoints,
+    role: interview.role,
+    questionCategory: question.category,
+  });
+
+  // 2. Persist answer + evaluation.
+  const answer = await db.interviewAnswer.create({
+    data: {
+      questionId: question.id,
+      interviewId: interview.id,
+      transcript: input.answerText,
+      answerMode: interview.mode === "VOICE" ? "VOICE" : "TEXT",
+      durationSec: input.durationSec ?? null,
+      evaluation: {
+        create: {
+          contentScore: evaluation.contentScore,
+          clarityScore: evaluation.clarityScore,
+          relevanceScore: evaluation.relevanceScore,
+          structureScore: evaluation.structureScore,
+          overallScore: evaluation.overallScore,
+          strengthsJson: JSON.stringify(evaluation.strengths),
+          improvementsJson: JSON.stringify(evaluation.improvements),
+          suggestedAnswer: evaluation.suggestedAnswer,
+          feedbackText: evaluation.feedbackText,
+          model: evaluation.engine,
+        },
+      },
+    },
+    include: { evaluation: true },
+  });
+
+  // 3. Adaptive next question (degrades gracefully to the planned order).
+  const remaining = [...interview.questions]
+    .sort((a, b) => a.orderIndex - b.orderIndex)
+    .filter((q) => q.id !== question.id && !answeredQuestionIds.has(q.id));
+
+  let nextQuestion: InterviewQuestionDto | null =
+    remaining.length > 0 ? toQuestionDto(remaining[0]) : null;
+  let adaptation: SubmitAnswerResultDto["adaptation"] = null;
+
+  if (remaining.length > 0) {
+    try {
+      const { resumeText, jobText } = await getOwnedSourceText(userId, {
+        resumeId: interview.resumeId,
+        jobId: interview.jobId,
+      });
+      const config = readConfig(interview.configJson);
+
+      const history = [...interview.answers, answer]
+        .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime())
+        .map((row) => {
+          const rowQuestion = interview.questions.find((q) => q.id === row.questionId);
+          return {
+            questionText: rowQuestion?.text ?? "",
+            answerText: row.transcript ?? "",
+            score: row.evaluation?.overallScore ?? null,
+            skillTag: rowQuestion?.skillTag ?? null,
+            category: rowQuestion?.category ?? null,
+            difficulty: rowQuestion?.difficulty ?? null,
+          };
+        });
+
+      const decision = await requestNextQuestion({
+        role: interview.role,
+        seniority: config.seniority,
+        history: history.map((entry) => ({
+          questionText: entry.questionText,
+          answerText: entry.answerText,
+          score: entry.score,
+          skillTag: entry.skillTag,
+          category: entry.category,
+          difficulty: entry.difficulty,
+        })),
+        plannedQuestions: remaining.map((q) => {
+          const dto = toQuestionDto(q);
+          return {
+            id: dto.id,
+            text: dto.text,
+            category: dto.category,
+            difficulty: dto.difficulty,
+            skillTag: dto.skillTag,
+            rubricPoints: dto.rubricPoints,
+          };
+        }),
+        baseDifficulty: interview.difficulty,
+        questionCount: interview.questionCount,
+        resumeContext: resumeText,
+        jobContext: jobText,
+      });
+
+      adaptation = {
+        reason: decision.adaptationReason ?? "Continuing with the planned set.",
+        source: decision.source,
+        difficulty: decision.question.difficulty,
+      };
+
+      if (
+        decision.source === "adaptive" &&
+        decision.selectedPlannedId === null &&
+        decision.question.text
+      ) {
+        // Replace the displaced planned question (it was never asked).
+        const displaced = remaining[0];
+        const duplicate = interview.questions.some(
+          (q) => q.text === decision.question.text
+        );
+        if (displaced && !duplicate) {
+          const createdQuestion = await db.$transaction(async (tx) => {
+            await tx.interviewQuestion.delete({ where: { id: displaced.id } });
+            const created = await tx.interviewQuestion.create({
+              data: {
+                interviewId: interview.id,
+                orderIndex: displaced.orderIndex,
+                text: decision.question.text,
+                category: decision.question.category,
+                skillTag: decision.question.skillTag,
+                difficulty: decision.question.difficulty,
+                expectedPointsJson: JSON.stringify(decision.question.rubricPoints),
+                generationModel: decision.engine,
+              },
+            });
+            await tx.interview.update({
+              where: { id: interview.id },
+              data: {
+                configJson: JSON.stringify({
+                  ...config,
+                  adaptations: [
+                    ...config.adaptations,
+                    {
+                      afterQuestionId: question.id,
+                      reason: adaptation!.reason,
+                      source: "adaptive" as const,
+                      difficulty: decision.question.difficulty,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ],
+                }),
+              },
+            });
+            return created;
+          });
+          nextQuestion = toQuestionDto(createdQuestion);
+        }
+      }
+    } catch (error) {
+      // The answer is stored; adaptation is a progressive enhancement.
+      console.warn(
+        `[interview] adaptive selection failed for ${interview.id}; continuing on planned order:`,
+        error instanceof Error ? error.message : error
+      );
+      adaptation = null;
+      nextQuestion = remaining.length > 0 ? toQuestionDto(remaining[0]) : null;
+    }
+  }
+
+  return {
+    answer: toAnswerDto(answer),
+    nextQuestion,
+    adaptation,
+    progress: {
+      answered: interview.answers.length + 1,
+      total: interview.questionCount,
+    },
+    status: "IN_PROGRESS",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Completion: aggregate report + progress snapshot (Phase 5)
+// ---------------------------------------------------------------------------
+
+function verdictFor(score: number): string {
+  if (score >= 85) return "Strong hire signal for this role — keep sharpening the last gaps.";
+  if (score >= 70) return "Competitive candidate — polish the flagged points before the real loop.";
+  if (score >= 55) return "Developing — drill the weakest skills and re-run this setup.";
+  return "Early stage — work through fundamentals, then re-run this setup.";
+}
+
+export async function completeInterview(
+  userId: string,
+  interviewId: string
+): Promise<CompleteInterviewResultDto> {
+  const interview = await getOwnedInterview(userId, interviewId);
+  const config = readConfig(interview.configJson);
+
+  // Idempotent: returning to a completed session replays the stored report.
+  if (interview.status === "COMPLETED" && config.summary) {
+    return {
+      interview: toInterviewDto(interview),
+      report: { ...config.summary, completedAt: interview.completedAt?.toISOString() ?? config.summary.completedAt },
+    };
+  }
+  if (interview.status === "COMPLETED") {
+    throw Errors.conflict("This session is already completed.");
+  }
+  if (interview.status === "ABANDONED") {
+    throw Errors.conflict("This session was abandoned — start a new one.");
+  }
+
+  const answered = interview.answers.filter((a) => a.evaluation !== null);
+  if (answered.length === 0) {
+    throw Errors.unprocessable(
+      "Answer at least one question before finishing the interview."
+    );
+  }
+
+  const questionsById = new Map(interview.questions.map((q) => [q.id, q]));
+  const scores = answered.map((a) => a.evaluation!.overallScore ?? 0);
+  const overall =
+    Math.round((scores.reduce((sum, s) => sum + s, 0) / scores.length) * 10) / 10;
+
+  const strengths = Array.from(
+    new Set(answered.flatMap((a) => a.evaluation!.strengthsJson ? safeList(a.evaluation!.strengthsJson) : []))
+  ).slice(0, 5);
+  const improvements = Array.from(
+    new Set(answered.flatMap((a) => a.evaluation!.improvementsJson ? safeList(a.evaluation!.improvementsJson) : []))
+  ).slice(0, 5);
+
+  // Skill breakdown — weakest first; questions without a skill tag roll up
+  // under their category label.
+  const buckets = new Map<string, number[]>();
+  for (const answer of answered) {
+    const question = questionsById.get(answer.questionId);
+    const label =
+      question?.skillTag ??
+      (question?.category
+        ? question.category.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
+        : "General");
+    const list = buckets.get(label) ?? [];
+    list.push(answer.evaluation!.overallScore ?? 0);
+    buckets.set(label, list);
+  }
+  const skillBreakdown: SkillBreakdownEntryDto[] = Array.from(buckets.entries())
+    .map(([skill, list]) => ({
+      skill,
+      score: Math.round((list.reduce((sum, s) => sum + s, 0) / list.length) * 10) / 10,
+      answered: list.length,
+    }))
+    .sort((a, b) => a.score - b.score);
+
+  const completedAt = new Date();
+  const report: InterviewReportDto = {
+    overallScore: overall,
+    answeredCount: answered.length,
+    totalQuestions: interview.questionCount,
+    verdict: verdictFor(overall),
+    strengths,
+    improvements,
+    skillBreakdown,
+    completedAt: completedAt.toISOString(),
+  };
+
+  await db.$transaction([
+    db.interview.update({
+      where: { id: interview.id },
+      data: {
+        status: "COMPLETED",
+        completedAt,
+        overallScore: overall,
+        configJson: JSON.stringify({ ...config, summary: report }),
+      },
+    }),
+    db.progressHistory.create({
+      data: {
+        userId,
+        metric: "AVG_INTERVIEW_SCORE",
+        value: overall,
+        contextJson: JSON.stringify({ interviewId: interview.id, role: interview.role }),
+      },
+    }),
+  ]);
+
+  return {
+    interview: toInterviewDto(await getOwnedInterview(userId, interviewId)),
+    report,
+  };
+}
+
+function safeList(json: string): string[] {
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === "string") : [];
+  } catch {
+    return [];
+  }
 }

@@ -193,6 +193,7 @@ model Interview {
 
   user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   questions       InterviewQuestion[]
+  answers         InterviewAnswer[]
   speechAnalytics SpeechAnalytics[]
   resume  Resume?          @relation(fields: [resumeId], references: [id], onDelete: SetNull)
   job     JobDescription?  @relation(fields: [jobId], references: [id], onDelete: SetNull)
@@ -238,6 +239,7 @@ model InterviewAnswer {
   submittedAt DateTime @default(now())
 
   question   InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  interview  Interview         @relation(fields: [interviewId], references: [id], onDelete: Cascade)
   evaluation AnswerEvaluation?
 
   @@index([interviewId])

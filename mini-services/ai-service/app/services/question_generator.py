@@ -371,8 +371,17 @@ class QuestionGeneratorService:
         count: int = 6,
         difficulty: str = "MEDIUM",
         categories: list[str] | None = None,
+        exclude_texts: list[str] | None = None,
+        focus_skill: str | None = None,
     ) -> list[dict]:
-        """Return question dicts shaped {text, category, difficulty, skill_tag, rubric_points}."""
+        """Return question dicts shaped {text, category, difficulty, skill_tag, rubric_points}.
+
+        ``exclude_texts`` suppresses questions already asked/planned (used by
+        the adaptive engine when generating a targeted replacement).
+        ``focus_skill`` forces TECHNICAL slots to probe a specific skill
+        (used for weak-skill follow-ups).
+        """
+        exclude_set = {t for t in (exclude_texts or []) if t}
         if not role or len(role.strip()) < 2:
             raise ValueError("Role is required (minimum 2 characters).")
         if difficulty not in DIFFICULTIES:
@@ -400,7 +409,16 @@ class QuestionGeneratorService:
             rubric = list(CATEGORY_RUBRICS[category])
 
             if category == "TECHNICAL":
-                if probe_cycle:
+                if focus_skill:
+                    # Adaptive engine probing a specific weak skill.
+                    skill = focus_skill
+                    skill_tag = skill
+                    templates = TECH_TEMPLATES.get(_skill_category(skill) or "", TECH_TEMPLATES["_default"])
+                    text, tier = self._pick_template(templates, slot_difficulty, used_texts, rng, raw_used)
+                    rubric = [f"Explains {skill} concepts accurately"] + [
+                        p for p in rubric if p != "Explains the core concepts accurately"
+                    ]
+                elif probe_cycle:
                     skill = probe_cycle[index % len(probe_cycle)]
                     skill_tag = skill
                     templates = TECH_TEMPLATES.get(_skill_category(skill) or "", TECH_TEMPLATES["_default"])
@@ -439,8 +457,9 @@ class QuestionGeneratorService:
             if "{project}" in text:
                 text = text.replace("{project}", project_cycle.pop(0) if project_cycle else "latest")
 
-            if text in used_texts:
-                # A repeated template after pool exhaustion — skip duplicates.
+            if text in used_texts or text in exclude_set:
+                # A repeated template after pool exhaustion (or a text the
+                # adaptive engine asked us to avoid) — skip duplicates.
                 continue
             used_texts.add(text)
 
@@ -455,23 +474,30 @@ class QuestionGeneratorService:
         # Keep question count honest when dedup dropped slots.
         while len(questions) < count:
             category = allocation[len(questions) % len(allocation)]
-            pool = {
-                "TECHNICAL": ROLE_TECH_TEMPLATES,
-                "SYSTEM_DESIGN": SYSTEM_DESIGN_SENIOR if is_senior else SYSTEM_DESIGN_JUNIOR,
-                "BEHAVIORAL": BEHAVIORAL_TEMPLATES,
-                "SITUATIONAL": SITUATIONAL_TEMPLATES,
-                "HR": HR_TEMPLATES,
-            }[category]
+            if category == "TECHNICAL" and focus_skill:
+                pool = TECH_TEMPLATES.get(_skill_category(focus_skill) or "", TECH_TEMPLATES["_default"])
+            else:
+                pool = {
+                    "TECHNICAL": ROLE_TECH_TEMPLATES,
+                    "SYSTEM_DESIGN": SYSTEM_DESIGN_SENIOR if is_senior else SYSTEM_DESIGN_JUNIOR,
+                    "BEHAVIORAL": BEHAVIORAL_TEMPLATES,
+                    "SITUATIONAL": SITUATIONAL_TEMPLATES,
+                    "HR": HR_TEMPLATES,
+                }[category]
             text, tier = self._pick_template(pool, "MEDIUM", used_texts, rng, raw_used)
-            text = text.replace("{skill}", role).replace("{role}", role)
+            text = text.replace("{skill}", focus_skill or role).replace("{role}", role)
             if "{project}" in text:
                 text = text.replace("{project}", "latest")
+            if text in exclude_set:
+                # All templates exhausted against the exclusion list — stop
+                # rather than emitting a duplicate.
+                break
             used_texts.add(text)
             questions.append({
                 "text": text,
                 "category": category,
                 "difficulty": {"easy": "EASY", "medium": "MEDIUM", "hard": "HARD"}[tier],
-                "skill_tag": None,
+                "skill_tag": focus_skill if (category == "TECHNICAL" and focus_skill) else None,
                 "rubric_points": CATEGORY_RUBRICS[category][:5],
             })
 

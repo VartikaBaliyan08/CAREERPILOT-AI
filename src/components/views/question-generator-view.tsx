@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   BrainCircuit,
   Briefcase,
   ChevronDown,
@@ -42,6 +43,7 @@ import type { ResumeSummaryDto } from "@/lib/services/resumes";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useAppStore } from "@/stores/app-store";
+import { useInterviewUiStore } from "@/stores/interview-ui-store";
 import { GlassCard } from "@/components/shared/glass-card";
 import { SectionHeading } from "@/components/shared/section-heading";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -292,6 +294,7 @@ function SkeletonList({ rows }: { rows: number }) {
 export function QuestionGeneratorView() {
   const { toast } = useToast();
   const setView = useAppStore((s) => s.setView);
+  const setRoomSessionId = useInterviewUiStore((s) => s.setActiveInterviewId);
 
   // Data
   const [resumes, setResumes] = useState<ResumeSummaryDto[]>([]);
@@ -909,12 +912,42 @@ export function QuestionGeneratorView() {
                 {activeInterview ? (
                   <div className="flex items-center gap-2">
                     <EngineBadge engine={activeInterview.questions[0]?.generationModel ?? null} />
+                    {activeInterview.status === "COMPLETED" ? (
+                      <Button
+                        size="sm"
+                        className="min-h-[36px] bg-blue-600 text-white hover:bg-blue-500"
+                        onClick={() => {
+                          setRoomSessionId(activeInterview.id);
+                          setView("interview-room");
+                        }}
+                      >
+                        View report
+                        <ArrowRight aria-hidden="true" className="size-3.5" />
+                      </Button>
+                    ) : activeInterview.questions.length > 0 ? (
+                      <Button
+                        size="sm"
+                        className="min-h-[36px] bg-blue-600 text-white hover:bg-blue-500"
+                        onClick={() => {
+                          setRoomSessionId(activeInterview.id);
+                          setView("interview-room");
+                        }}
+                        aria-label="Start the interview in the room"
+                      >
+                        Start interview
+                        <ArrowRight aria-hidden="true" className="size-3.5" />
+                      </Button>
+                    ) : null}
                     <Button
                       variant="outline"
                       size="sm"
                       className="min-h-[36px] border-white/10 bg-white/[0.04] text-slate-300 hover:text-slate-100"
                       onClick={() => void generateFor(activeInterview.id)}
-                      disabled={generating}
+                      disabled={
+                        generating ||
+                        activeInterview.status === "IN_PROGRESS" ||
+                        activeInterview.status === "COMPLETED"
+                      }
                       aria-label="Regenerate question set"
                     >
                       <RefreshCw className={cn("size-4", generating && "animate-spin")} />

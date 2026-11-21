@@ -85,16 +85,16 @@ export const CORE_MODULES: ModuleMeta[] = [
     name: "AI Mock Interviewer",
     tagline: "Practice like it's real",
     description:
-      "Adaptive interviewing in text and voice modes with real-time conversation over WebSocket.",
+      "Adaptive text interviews: rubric-aligned answer scoring, difficulty pacing, weak-skill probing and a full session report — voice mode lands in a later phase.",
     features: [
-      "Text and voice interview modes",
-      "Adaptive follow-up questions",
-      "Real-time WebSocket session",
-      "Voice pipeline with transcription",
+      "Adaptive text interview room",
+      "Rubric-aligned answer evaluation (content, clarity, relevance, structure)",
+      "Difficulty pacing + focused weak-skill probes between questions",
+      "Session report with overall score, verdict and skill breakdown",
     ],
     phase: "Phase 5",
-    status: "PLANNED",
-    views: ["interview-room"],
+    status: "LIVE",
+    views: ["interview-setup", "interview-room"],
     accent: "blue",
   },
   {
@@ -138,5 +138,5 @@ export const CORE_MODULES: ModuleMeta[] = [
 export const FOUNDATION_PHASE = "Phase 1 — Foundation (delivered)";
 
 /** Delivery phase currently being implemented (drives UI chips). */
-export const CURRENT_PHASE = "Phase 4";
-export const CURRENT_PHASE_LABEL = "Phase 4 — Question Generation (live)";
+export const CURRENT_PHASE = "Phase 5";
+export const CURRENT_PHASE_LABEL = "Phase 5 — Adaptive Mock Interview (live)";

@@ -371,16 +371,29 @@ export function DashboardView() {
                 <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-400">
                   {module.phase}
                 </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled
-                  className="text-slate-500"
-                  aria-label={`${module.name} — ships in ${module.phase}`}
-                >
-                  View
-                  <ArrowRight aria-hidden="true" className="size-3.5" />
-                </Button>
+                {module.status === "LIVE" ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-violet-300 hover:text-violet-200"
+                    aria-label={`Open ${module.name}`}
+                    onClick={() => setView(module.views[0])}
+                  >
+                    Open
+                    <ArrowRight aria-hidden="true" className="size-3.5" />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled
+                    className="text-slate-500"
+                    aria-label={`${module.name} — ships in ${module.phase}`}
+                  >
+                    View
+                    <ArrowRight aria-hidden="true" className="size-3.5" />
+                  </Button>
+                )}
               </div>
             </GlassCard>
           ))}

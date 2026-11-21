@@ -4,7 +4,7 @@
 
 A production-oriented full-stack platform covering resume intelligence, personalized interview question generation, an AI mock interviewer (text + voice), answer evaluation, speech and communication analytics, and a personalized career coach.
 
-> **Current state: Phase 2 — Authentication & Onboarding (complete).** Working register/login/logout with JWT (HttpOnly cookie), user + profile services, guarded SPA routes and a 3-step onboarding wizard. Modules land one phase at a time (see [Module Roadmap](#module-roadmap)).
+> **Current state: Phase 5 — Adaptive Text Mock Interview (live).** Auth + onboarding, resume intelligence, semantic job matching, personalized question generation and the adaptive interview room (rubric-aligned answer evaluation, difficulty pacing, weak-skill probing, session reports). Voice mode + WebSocket realtime land in a later phase (see [Module Roadmap](#module-roadmap)).
 
 ---
 
@@ -201,17 +201,17 @@ All request bodies are pydantic-validated (invalid → `422`). Until an AI provi
 |---|---|---|
 | 1 | Foundation: structure, schema, API, AI service, shell, 13 views | done |
 | 2 | Authentication + Users + Profiles + Onboarding | **done** |
-| 3 | Resume Intelligence + Skill extraction + Job Matching | next |
-| 4 | Question Generator + Interview Setup | planned |
-| 5 | Mock Interviewer (text + voice, WebSocket realtime) | planned |
-| 6 | Answer Evaluation + Speech Analytics + Performance Report | planned |
+| 3 | Resume Intelligence + Skill extraction + Job Matching | **done** |
+| 4 | Question Generator + Interview Setup | **done** |
+| 5 | Mock Interviewer — adaptive text room (evaluation, pacing, weak-skill probes, session report); voice + WebSocket realtime follow | **done (text)** |
+| 6 | Speech Analytics + Performance Report view (evaluations already live in the room) | planned |
 | 7 | Career Coach (roadmap, tasks, resources) + Progress History | planned |
 
 ## 8. Frontend views
 
 13 views, hash-routed inside the single exposed route (`src/app/page.tsx`):
 
-`#/login` (active) · `#/register` (active) · `#/onboarding` (active) · `#/dashboard` (active) · `#/resume-analyzer` · `#/job-matching` · `#/question-generator` · `#/interview-setup` · `#/interview-room` · `#/performance-report` · `#/speech-analytics` · `#/career-roadmap` · `#/progress-history`
+`#/login` (active) · `#/register` (active) · `#/onboarding` (active) · `#/dashboard` (active) · `#/resume-analyzer` (active) · `#/job-matching` (active) · `#/question-generator` (active) · `#/interview-setup` (active) · `#/interview-room` (active) · `#/performance-report` · `#/speech-analytics` · `#/career-roadmap` · `#/progress-history`
 
 Design system: deep navy background, violet/blue accents, glassmorphism cards, Framer Motion transitions, responsive (sidebar collapses to a mobile drawer), sticky footer, scrollable panels with custom scrollbars.
 

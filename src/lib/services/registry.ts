@@ -116,20 +116,20 @@ export const SERVICE_REGISTRY: ServicePackage[] = [
   {
     id: "answers",
     domain: "answers",
-    responsibility: "Answer submission (text + voice transcripts)",
+    responsibility: "Room flow: answer submission with rubric-aligned evaluation and adaptive next-question selection",
     phase: "Phase 5",
     endpoints: [
-      { method: "POST", path: "/api/questions/:id/answers", purpose: "Submit answer for a question" },
+      { method: "POST", path: "/api/interviews/:id/answers", purpose: "Submit the current answer — evaluated against its rubric; returns the adaptive next question + adaptation reason" },
     ],
   },
   {
     id: "evaluations",
     domain: "evaluations",
-    responsibility: "Structured AI answer evaluation",
-    phase: "Phase 6",
+    responsibility: "Session scoring: report aggregation and progress snapshots",
+    phase: "Phase 5",
     endpoints: [
-      { method: "POST", path: "/api/answers/:id/evaluate", purpose: "Evaluate answer via AI service" },
-      { method: "GET", path: "/api/interviews/:id/report", purpose: "Aggregated performance report" },
+      { method: "POST", path: "/api/interviews/:id/complete", purpose: "Finish the session — aggregate report (overall, verdict, strengths, skill breakdown) + progress snapshot" },
+      { method: "GET", path: "/api/interviews/:id", purpose: "Session detail incl. answers, evaluations and the adaptation log" },
     ],
   },
   {
