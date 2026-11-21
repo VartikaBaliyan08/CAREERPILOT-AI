@@ -125,11 +125,17 @@ export const SERVICE_REGISTRY: ServicePackage[] = [
   {
     id: "evaluations",
     domain: "evaluations",
-    responsibility: "Session scoring: report aggregation and progress snapshots",
-    phase: "Phase 5",
+    responsibility: "Answer evaluation: standalone Evaluation Lab runs, cross-session summary and report aggregation",
+    phase: "Phase 5 + 6",
     endpoints: [
       { method: "POST", path: "/api/interviews/:id/complete", purpose: "Finish the session — aggregate report (overall, verdict, strengths, skill breakdown) + progress snapshot" },
       { method: "GET", path: "/api/interviews/:id", purpose: "Session detail incl. answers, evaluations and the adaptation log" },
+      { method: "POST", path: "/api/evaluations", purpose: "Evaluate a question/answer pair against its rubric (AI service) — persists the practice evaluation" },
+      { method: "GET", path: "/api/evaluations", purpose: "List practice evaluations, newest first (Evaluation Lab history)" },
+      { method: "GET", path: "/api/evaluations/summary", purpose: "Cross-session averages + best/latest overall (practice + interview answers)" },
+      { method: "GET", path: "/api/evaluations/interview-answers", purpose: "Recent Interview Room answer evaluations across sessions" },
+      { method: "GET", path: "/api/evaluations/:id", purpose: "Practice evaluation detail (ownership enforced)" },
+      { method: "DELETE", path: "/api/evaluations/:id", purpose: "Delete a practice evaluation (ownership enforced)" },
     ],
   },
   {

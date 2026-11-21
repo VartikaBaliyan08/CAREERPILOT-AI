@@ -30,13 +30,14 @@ model User {
   updatedAt            DateTime @updatedAt
 
   // relations
-  profile        CandidateProfile?
-  resumes        Resume[]
-  jobs           JobDescription[]
-  interviews     Interview[]
-  skills         CandidateSkill[]
-  roadmaps       CareerRoadmap[]
-  progressPoints ProgressHistory[]
+  profile             CandidateProfile?
+  resumes             Resume[]
+  jobs                JobDescription[]
+  interviews          Interview[]
+  skills              CandidateSkill[]
+  roadmaps            CareerRoadmap[]
+  progressPoints      ProgressHistory[]
+  practiceEvaluations PracticeEvaluation[]
 }
 
 // ----------------------------------------------------------------------------
@@ -265,6 +266,41 @@ model AnswerEvaluation {
   answer InterviewAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
+}
+
+// ----------------------------------------------------------------------------
+// 11b. practice_evaluations (standalone answer evaluations outside the room)
+// ----------------------------------------------------------------------------
+// The Evaluation Lab lets candidates score an arbitrary question/answer pair
+// against a rubric without starting a full mock interview. Each run is
+// persisted here with the same score contract as answer_evaluations.
+// ----------------------------------------------------------------------------
+model PracticeEvaluation {
+  id               String  @id @default(cuid())
+  userId           String
+  role             String? // target role context used for scoring
+  questionText     String
+  answerText       String
+  category         String? // TECHNICAL | BEHAVIORAL | SYSTEM_DESIGN | SITUATIONAL | HR (null = auto)
+  difficulty       String? // optional EASY | MEDIUM | HARD label supplied by the user
+  skillTag         String? // optional skill focus label
+  rubricJson       String? // JSON array of rubric points used (null = engine default rubric)
+  contentScore     Float? // 0..100
+  clarityScore     Float? // 0..100
+  relevanceScore   Float? // 0..100
+  structureScore   Float? // 0..100
+  overallScore     Float? // 0..100
+  strengthsJson    String? // JSON array
+  improvementsJson String? // JSON array
+  suggestedAnswer  String?
+  feedbackText     String?
+  engine           String? // evaluation engine provenance, e.g. "heuristic-rubric-v1"
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 // ----------------------------------------------------------------------------

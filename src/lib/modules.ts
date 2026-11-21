@@ -103,15 +103,15 @@ export const CORE_MODULES: ModuleMeta[] = [
     name: "Evaluation & Speech Analytics",
     tagline: "Feedback you can act on",
     description:
-      "Structured answer evaluation (content, clarity, relevance) plus speech and communication analytics.",
+      "Standalone rubric-aligned answer evaluation (the Evaluation Lab), cross-session score averages and the recent interview-answer feedback feed — speech analytics lands next.",
     features: [
-      "Multi-dimension answer scoring",
-      "Strengths and improvement points",
-      "Pace, filler words, pause analysis",
-      "Clarity and confidence metrics",
+      "Multi-dimension scoring: content, clarity, relevance, structure",
+      "Evaluation Lab: score any question + answer, optional custom rubric",
+      "Strengths and concrete improvement points with a suggested answer outline",
+      "Cross-session averages, best/latest scores and recent answer feedback",
     ],
     phase: "Phase 6",
-    status: "PLANNED",
+    status: "PARTIAL",
     views: ["performance-report", "speech-analytics"],
     accent: "cyan",
   },
@@ -138,5 +138,5 @@ export const CORE_MODULES: ModuleMeta[] = [
 export const FOUNDATION_PHASE = "Phase 1 — Foundation (delivered)";
 
 /** Delivery phase currently being implemented (drives UI chips). */
-export const CURRENT_PHASE = "Phase 5";
-export const CURRENT_PHASE_LABEL = "Phase 5 — Adaptive Mock Interview (live)";
+export const CURRENT_PHASE = "Phase 6";
+export const CURRENT_PHASE_LABEL = "Phase 6 — Answer Evaluation (live)";
