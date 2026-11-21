@@ -122,15 +122,15 @@ export const CORE_MODULES: ModuleMeta[] = [
     name: "Personalized Career Coach",
     tagline: "A path to your next role",
     description:
-      "AI-generated career roadmaps with learning tasks, curated resources and long-term progress tracking.",
+      "AI-generated career roadmaps with time-phased milestones, learning tasks with status tracking, curated resources and long-term progress history.",
     features: [
-      "Milestone-based roadmap",
-      "Learning tasks with priorities",
-      "Curated learning resources",
-      "Progress history and trends",
+      "Milestone-based roadmap from your target role and skill gaps",
+      "Learning tasks with priorities, effort estimates and status tracking",
+      "Curated learning resources per task",
+      "Progress history and trends (GET /api/progress)",
     ],
     phase: "Phase 7",
-    status: "PLANNED",
+    status: "LIVE",
     views: ["career-roadmap", "progress-history"],
     accent: "fuchsia",
   },
@@ -139,5 +139,5 @@ export const CORE_MODULES: ModuleMeta[] = [
 export const FOUNDATION_PHASE = "Phase 1 — Foundation (delivered)";
 
 /** Delivery phase currently being implemented (drives UI chips). */
-export const CURRENT_PHASE = "Phase 6";
-export const CURRENT_PHASE_LABEL = "Phase 6 — Evaluation & Speech Analytics (live)";
+export const CURRENT_PHASE = "Phase 7";
+export const CURRENT_PHASE_LABEL = "Phase 7 — Career Coach & Learning Roadmap (live)";

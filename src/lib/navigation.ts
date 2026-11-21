@@ -159,7 +159,7 @@ export const VIEW_META: Record<ViewId, ViewMeta> = {
     shortLabel: "Roadmap",
     description: "AI-generated milestones, learning tasks and resources.",
     phase: "Phase 7",
-    status: "SCAFFOLD",
+    status: "ACTIVE",
     icon: "Route",
     chrome: "app",
     group: "Growth",

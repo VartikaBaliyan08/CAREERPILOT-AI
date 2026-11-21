@@ -19,7 +19,7 @@ from app.routers import career, evaluation, interview, matching, questions, resu
 
 app = FastAPI(
     title="CareerPilot AI Service",
-    version="0.4.0",
+    version="0.5.0",
     description=(
         "AI microservice: resume parsing, skill extraction, semantic job matching, "
         "question generation, adaptive interviewing, answer evaluation, speech "
@@ -56,7 +56,7 @@ def health() -> dict:
     return {
         "status": "ok",
         "service": "careerpilot-ai",
-        "version": "0.4.0",
+        "version": "0.5.0",
         "provider": settings.effective_provider,
         "fallbackMode": settings.fallback_mode,
         "capabilities": {
@@ -67,7 +67,7 @@ def health() -> dict:
             "adaptive_interviewing": "live-heuristic",
             "answer_evaluation": "live-heuristic",
             "speech_analytics": "live-heuristic",
-            "career_recommendations": "planned",
+            "career_recommendations": "live-heuristic",
         },
     }
 
