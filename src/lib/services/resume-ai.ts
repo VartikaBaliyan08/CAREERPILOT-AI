@@ -19,7 +19,8 @@ interface AiErrorBody {
   error?: { code?: string; message?: string };
 }
 
-async function aiPost<T>(path: string, body: unknown, timeoutMs: number): Promise<T> {
+/** Shared AI-service POST helper: retries once, maps 422 to a 422 envelope. */
+export async function aiPost<T>(path: string, body: unknown, timeoutMs: number): Promise<T> {
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (attempt > 0) {
@@ -49,7 +50,7 @@ async function aiPost<T>(path: string, body: unknown, timeoutMs: number): Promis
       // 422 from the AI service = input the engine cannot process.
       if (response.status === 422) {
         throw Errors.unprocessable(
-          detail ?? "The resume text could not be processed by the NLP engine."
+          detail ?? "The text could not be processed by the NLP engine."
         );
       }
       throw new Error(`AI service returned ${response.status} for ${path}${detail ? `: ${detail}` : ""}`);
@@ -69,8 +70,16 @@ async function aiPost<T>(path: string, body: unknown, timeoutMs: number): Promis
     }
   }
   throw Errors.upstream(
-    `NLP engine unavailable (${lastError?.message ?? "unknown error"}). Your resume text is saved — use Re-parse to try again.`
+    `NLP engine unavailable (${lastError?.message ?? "unknown error"}).`
   );
+}
+
+/** Upstream failure message for resume pipelines (keeps the retry hint). */
+export function resumeUpstreamMessage(error: unknown): string | null {
+  if (error instanceof AppError && error.code === "UPSTREAM_ERROR") {
+    return `${error.message} Your resume text is saved — use Re-parse to try again.`;
+  }
+  return null;
 }
 
 export async function requestResumeParse(input: {

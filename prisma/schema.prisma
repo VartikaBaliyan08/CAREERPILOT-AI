@@ -161,6 +161,7 @@ model ResumeMatch {
   missingSkillsJson  String? // JSON array
   extraSkillsJson    String?
   summary            String?
+  engine             String? // matching engine provenance, e.g. "lexical-tfidf-v1"
 
   resume Resume          @relation(fields: [resumeId], references: [id], onDelete: Cascade)
   job    JobDescription  @relation(fields: [jobId], references: [id], onDelete: Cascade)

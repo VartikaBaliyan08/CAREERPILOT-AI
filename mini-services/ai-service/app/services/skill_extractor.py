@@ -108,9 +108,14 @@ class SkillExtractorService:
                     "category": category,
                     "confidence": confidence,
                     "aliases": sorted(aliases)[:6],
+                    # Internal signal for the matching engine (how often a
+                    # skill is demanded/offered). Stripped by the resume
+                    # endpoints' response models; consumed by /ai/matching.
+                    "occurrences": count,
                 }
             elif confidence > existing["confidence"]:
                 existing["confidence"] = confidence
+                existing["occurrences"] = max(existing["occurrences"], count)
 
         # Highest confidence first, then name — stable output for tests & UI.
         return sorted(

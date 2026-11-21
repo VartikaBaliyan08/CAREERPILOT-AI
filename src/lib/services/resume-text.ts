@@ -44,7 +44,10 @@ async function extractPdf(buffer: Buffer): Promise<string> {
   const { extractText, getDocumentProxy } = await import("unpdf");
   const pdf = await getDocumentProxy(new Uint8Array(buffer));
   const { text } = await extractText(pdf, { mergePages: true });
-  return typeof text === "string" ? text : Array.isArray(text) ? text.join("\n") : "";
+  // unpdf's return type drifts between string and string[] across versions;
+  // narrow through `unknown` so both shapes are handled safely.
+  const raw: unknown = text;
+  return typeof raw === "string" ? raw : Array.isArray(raw) ? raw.join("\n") : "";
 }
 
 async function extractDocx(buffer: Buffer): Promise<string> {

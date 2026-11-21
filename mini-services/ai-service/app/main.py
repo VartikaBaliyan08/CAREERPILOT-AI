@@ -62,7 +62,7 @@ def health() -> dict:
         "capabilities": {
             "resume_parsing": "live-heuristic",
             "skill_extraction": "live-heuristic",
-            "semantic_matching": "planned",
+            "semantic_matching": "live-heuristic",
             "question_generation": "planned",
             "adaptive_interviewing": "planned",
             "answer_evaluation": "planned",

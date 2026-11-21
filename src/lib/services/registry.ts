@@ -80,12 +80,16 @@ export const SERVICE_REGISTRY: ServicePackage[] = [
   {
     id: "jobs",
     domain: "jobs",
-    responsibility: "Job descriptions and semantic matching",
+    responsibility: "Job descriptions, semantic matching and skill gap analysis",
     phase: "Phase 3",
     endpoints: [
-      { method: "POST", path: "/api/jobs", purpose: "Create job description" },
+      { method: "POST", path: "/api/jobs", purpose: "Create job description (demand-side skill extraction runs synchronously)" },
       { method: "GET", path: "/api/jobs", purpose: "List user job descriptions" },
-      { method: "POST", path: "/api/jobs/:id/match", purpose: "Match a resume against the job (AI service)" },
+      { method: "GET", path: "/api/jobs/:id", purpose: "Job detail with demand-side skills" },
+      { method: "DELETE", path: "/api/jobs/:id", purpose: "Delete job description (ownership enforced)" },
+      { method: "POST", path: "/api/jobs/:id/match", purpose: "Match a resume against the job (AI lexical engine) — upserts the match report" },
+      { method: "GET", path: "/api/matches", purpose: "List match reports (filterable by resumeId/jobId)" },
+      { method: "DELETE", path: "/api/matches/:id", purpose: "Delete a match report (ownership enforced)" },
     ],
   },
   {

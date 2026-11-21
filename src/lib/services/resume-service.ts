@@ -16,7 +16,11 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { AppError, Errors } from "@/lib/api/errors";
 import { countWords, extractResumeText } from "@/lib/services/resume-text";
-import { requestResumeParse, requestSkillExtraction } from "@/lib/services/resume-ai";
+import {
+  requestResumeParse,
+  requestSkillExtraction,
+  resumeUpstreamMessage,
+} from "@/lib/services/resume-ai";
 import {
   RESUME_STATUSES,
   RESUME_UPLOAD,
@@ -184,7 +188,7 @@ async function runPipelineOrMarkFailed(
   } catch (error) {
     const message =
       error instanceof AppError
-        ? error.message
+        ? (resumeUpstreamMessage(error) ?? error.message)
         : "Unexpected error while parsing the resume.";
     await db.resume.update({
       where: { id: resumeId },

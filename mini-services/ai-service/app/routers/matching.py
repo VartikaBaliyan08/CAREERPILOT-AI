@@ -1,20 +1,24 @@
 """Semantic job matching endpoint.
 
-Foundation scaffold: the request contract is enforced below and the endpoint
-returns a structured 501 (NOT_IMPLEMENTED) until the Phase 3 matching engine
-(sentence-transformers embeddings + lexical keyword scoring) lands.
+Real Phase 3 implementation. Runs the offline lexical engine
+(``JobMatcherService``): taxonomy-aligned skill extraction on both sides,
+confidence-weighted keyword coverage, smoothed TF-IDF cosine similarity,
+matched / missing / extra skill diffing and a templated fit summary.
+
+Every result carries an ``engine`` field so downstream consumers can label
+the provenance honestly (heuristic fallback vs. LLM-assisted once the key
+configuration lands).
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.core.responses import not_implemented
 from app.services.job_matcher import JobMatcherService
-
-# Registered service seam for Phase 3; import-only wiring (no calls yet).
-_SERVICE_SEAMS = (JobMatcherService,)
+from app.services.skill_extractor import SkillExtractorService
 
 router = APIRouter(prefix="/ai/matching", tags=["matching"])
+
+_matcher = JobMatcherService(SkillExtractorService())
 
 
 class MatchRequest(BaseModel):
@@ -27,29 +31,52 @@ class MatchRequest(BaseModel):
     )
 
 
+class JobSkillDemand(BaseModel):
+    """A skill demanded by the job post, with its demand strength."""
+
+    name: str
+    category: str | None = None
+    confidence: float = Field(ge=0.0, le=1.0)
+    occurrences: int = Field(ge=1)
+
+
 class MatchResult(BaseModel):
-    """Output contract for POST /ai/matching/score (Phase 3 match report)."""
+    """Output contract for POST /ai/matching/score (match report).
+
+    Scores are expressed 0..100. ``job_skills`` is the demand-side signal the
+    Next.js backend forwards to the UI for prioritized improvement suggestions;
+    it is not persisted with the match.
+    """
 
     match_score: float
-    semantic_score: float
-    keyword_score: float
-    matched_skills: list[str]
-    missing_skills: list[str]
-    extra_skills: list[str]
+    semantic_score: float | None = None
+    keyword_score: float | None = None
+    matched_skills: list[str] = []
+    missing_skills: list[str] = []
+    extra_skills: list[str] = []
     summary: str | None = None
+    engine: str
+    job_skills: list[JobSkillDemand] = []
 
 
 @router.post(
     "/score",
     response_model=MatchResult,
-    responses={501: {"description": "Module not implemented yet."}},
+    responses={422: {"description": "Text too short to match."}},
 )
 def score_match(payload: MatchRequest) -> MatchResult:
-    """Score resume-to-job fit semantically and lexically.
-
-    Planned behavior (Phase 3): embed resume and job texts with
-    sentence-transformers, compute cosine semantic similarity, run keyword
-    scoring against the taxonomy, and diff matched / missing / extra skills
-    to produce an overall match score plus a short human-readable summary.
-    """
-    return not_implemented("semantic-matching", "Phase 3")
+    """Score resume-to-job fit (lexical engine: coverage + TF-IDF cosine)."""
+    try:
+        result = _matcher.score(payload.resume_text, payload.job_text, payload.taxonomy)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "MATCH_ERROR", "message": str(exc)},
+        ) from exc
+    print(
+        f"[matching-router] score={result['match_score']} "
+        f"keyword={result['keyword_score']} semantic={result['semantic_score']} "
+        f"matched={len(result['matched_skills'])} missing={len(result['missing_skills'])}",
+        flush=True,
+    )
+    return result
